@@ -9,6 +9,8 @@ export type MatchSound = {
   bash(impact: number): void;
   boom(distance: number): void;
   ding(): void;
+  /** Start-light beep; GO is higher and longer. */
+  beep(go: boolean): void;
   stop(): void;
 };
 
@@ -170,6 +172,19 @@ export function createAudio() {
             o.start(at);
             o.stop(at + 0.26);
           });
+        },
+        beep(go: boolean) {
+          const t = ctx.currentTime;
+          const len = go ? 0.6 : 0.25;
+          const o = ctx.createOscillator();
+          o.type = "square";
+          o.frequency.value = go ? 880 : 440;
+          const g = gain(0, bus);
+          g.gain.setValueAtTime(0.25, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + len);
+          o.connect(g);
+          o.start(t);
+          o.stop(t + len + 0.01);
         },
         stop() {
           if (stopped) return;

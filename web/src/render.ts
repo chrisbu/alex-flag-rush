@@ -37,8 +37,8 @@ function makeSky(): THREE.Mesh {
   return sky;
 }
 
-/** Builds static city meshes plus cars and flags, and syncs them each frame. */
-export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarModels) {
+/** Sky, lights, a sun whose shadows follow the player, and the cars; shared by both modes. */
+export function createStage(scene: THREE.Scene, kinds: ArrayLike<number>, models: CarModels) {
   scene.fog = new THREE.Fog(SKY_HORIZON, 180, 700);
   const sky = makeSky();
   scene.add(sky);
@@ -51,26 +51,17 @@ export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarMod
   sun.shadow.bias = -0.0005;
   scene.add(sun, sun.target);
 
-  const city = buildCity(scene, game);
-
-  const kinds = game.body_kinds();
   const cars: CarRig[] = Array.from(kinds, (k, i) => {
     const rig = makeCarRig(models, k as BodyKind, CAR_COLORS[i % CAR_COLORS.length]);
     scene.add(rig.root);
     return rig;
   });
-  const flags = createFlags(scene, game.flags().length / 3);
-
   const blinkUntil = cars.map(() => 0);
 
   return {
     cars,
-    city,
-    flags,
-    /** Frees everything this world created except the shared car models. */
+    /** Frees everything the stage created except the shared car models. */
     dispose() {
-      city.dispose();
-      flags.dispose();
       cars.forEach((c) => {
         scene.remove(c.root);
         c.paint.dispose();
@@ -83,8 +74,8 @@ export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarMod
     blink(car: number, now: number) {
       blinkUntil[car] = now + INVULN_TIME;
     },
-    update(game: GameHandle, t: number, dt: number) {
-      const tr = game.transforms();
+    /** Poses cars from `transforms()` output and moves sky and sun with the player. */
+    update(tr: ArrayLike<number>, t: number, dt: number) {
       cars.forEach((c, i) => {
         const o = i * CAR_STRIDE;
         c.root.visible = blinkVisible(tr[o + 8] === 1, t < blinkUntil[i], t);
@@ -95,6 +86,28 @@ export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarMod
       sky.position.set(tr[0], 0, tr[2]);
       sun.target.position.set(tr[0], 0, tr[2]);
       sun.position.copy(sun.target.position).add(sunOffset);
+    },
+  };
+}
+
+/** Builds static city meshes plus cars and flags, and syncs them each frame. */
+export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarModels) {
+  const stage = createStage(scene, game.body_kinds(), models);
+  const city = buildCity(scene, game);
+  const flags = createFlags(scene, game.flags().length / 3);
+  return {
+    cars: stage.cars,
+    city,
+    flags,
+    blink: stage.blink,
+    /** Frees everything this world created except the shared car models. */
+    dispose() {
+      city.dispose();
+      flags.dispose();
+      stage.dispose();
+    },
+    update(t: number, dt: number) {
+      stage.update(game.transforms(), t, dt);
       flags.update(game.flags(), t);
     },
   };
