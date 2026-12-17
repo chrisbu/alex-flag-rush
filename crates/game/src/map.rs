@@ -1,3 +1,4 @@
+use crate::physics::Static;
 use crate::rng::Rng;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, VecDeque};
@@ -11,6 +12,7 @@ const INSET: f32 = 3.0;
 const REMOVE_CHANCE: f32 = 0.14;
 pub const TREE_RADIUS: f32 = 0.6;
 pub const TREE_SPACING: f32 = 9.0;
+const TREE_HEIGHT: f32 = 4.0;
 const TREE_VERGE_OFFSET: f32 = 1.5;
 const TREE_STEP: f32 = 10.0;
 const TREE_JUNCTION_CLEAR: f32 = 4.0;
@@ -251,6 +253,13 @@ impl Map {
             }
         }
         trees
+    }
+
+    /// Buildings, walls and trees as physics statics, in that order.
+    pub fn statics(&self) -> Vec<Static> {
+        let boxes = self.buildings.iter().chain(self.walls.iter()).map(|b| Static::Box { center: b.center, half: b.half, yaw: 0.0, height: b.height });
+        let trees = self.trees.iter().map(|&t| Static::Cylinder { center: t, radius: TREE_RADIUS, height: TREE_HEIGHT });
+        boxes.chain(trees).collect()
     }
 
     /// World position of an intersection.

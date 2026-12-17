@@ -77,7 +77,7 @@ mod tests {
         let mut m = Map::generate(42);
         m.buildings.clear();
         m.walls.clear();
-        Physics::new(&m)
+        Physics::new(&m.statics())
     }
 
     fn h(s: u8, c: u8, g: u8) -> crate::stats::Handling {
@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn car_stays_upright() {
-        let mut p = Physics::new(&Map::generate(42));
+        let mut p = Physics::new(&Map::generate(42).statics());
         let car = p.add_car(0, V2::new(Map::generate(42).xs[4], 10.0), 0.0);
         let hd = h(10, 1, 4);
         let mut rng = Rng::new(2);
@@ -217,7 +217,7 @@ mod tests {
         let tree = m.trees[0];
         let start = m.nearest_road_point(tree);
         let d = tree.sub(start);
-        let mut p = Physics::new(&m);
+        let mut p = Physics::new(&m.statics());
         let car = p.add_car(0, start, d.x.atan2(d.z));
         let hd = h(5, 5, 5);
         run(&mut p, car, &hd, NONE, 0.2);
@@ -238,7 +238,7 @@ mod tests {
     fn building_contact_reported() {
         let m = Map::generate(42);
         let b = m.buildings[0];
-        let mut p = Physics::new(&m);
+        let mut p = Physics::new(&m.statics());
         let car = p.add_car(0, V2::new(b.center.x, b.center.z - b.half.z - 8.0), 0.0);
         let hd = h(5, 5, 5);
         run(&mut p, car, &hd, NONE, 0.2);

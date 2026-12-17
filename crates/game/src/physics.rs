@@ -1,4 +1,4 @@
-use crate::map::{Building, Map, TREE_RADIUS, V2};
+use crate::map::V2;
 use rapier3d::prelude::*;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -6,7 +6,6 @@ const GRAVITY: f32 = -20.0;
 const CAR_HALF: Vector = Vector::new(1.0, 0.5, 2.0);
 const CAR_DENSITY: f32 = 150.0;
 const SPAWN_Y: f32 = 0.6;
-const TREE_HALF_HEIGHT: f32 = 2.0;
 
 /// What a collider belongs to, stored in its `user_data`.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -58,17 +57,26 @@ pub struct Physics {
     collisions: Receiver<CollisionEvent>,
 }
 
-fn solid(b: &Building) -> Collider {
-    ColliderBuilder::cuboid(b.half.x, b.height / 2.0, b.half.z)
-        .translation(Vector::new(b.center.x, b.height / 2.0, b.center.z))
-        .restitution(0.4)
-        .user_data(Tag::Building.encode())
-        .build()
+/// A fixed obstacle; every static is tagged `Building`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Static {
+    Box { center: V2, half: V2, yaw: f32, height: f32 },
+    Cylinder { center: V2, radius: f32, height: f32 },
+}
+
+fn collider(s: &Static) -> Collider {
+    let b = match *s {
+        Static::Box { center, half, yaw, height } => ColliderBuilder::cuboid(half.x, height / 2.0, half.z)
+            .translation(Vector::new(center.x, height / 2.0, center.z))
+            .rotation(Vector::new(0.0, yaw, 0.0)),
+        Static::Cylinder { center, radius, height } => ColliderBuilder::cylinder(height / 2.0, radius).translation(Vector::new(center.x, height / 2.0, center.z)),
+    };
+    b.restitution(0.4).user_data(Tag::Building.encode()).build()
 }
 
 impl Physics {
-    /// Builds static ground, buildings and walls for `map`.
-    pub fn new(map: &Map) -> Physics {
+    /// Builds the ground plane plus `statics`.
+    pub fn new(statics: &[Static]) -> Physics {
         let mut colliders = ColliderSet::new();
         colliders.insert(
             ColliderBuilder::cuboid(1000.0, 0.5, 1000.0)
@@ -77,17 +85,8 @@ impl Physics {
                 .user_data(Tag::Ground.encode())
                 .build(),
         );
-        for b in map.buildings.iter().chain(map.walls.iter()) {
-            colliders.insert(solid(b));
-        }
-        for t in &map.trees {
-            colliders.insert(
-                ColliderBuilder::cylinder(TREE_HALF_HEIGHT, TREE_RADIUS)
-                    .translation(Vector::new(t.x, TREE_HALF_HEIGHT, t.z))
-                    .restitution(0.4)
-                    .user_data(Tag::Building.encode())
-                    .build(),
-            );
+        for st in statics {
+            colliders.insert(collider(st));
         }
         let (tx, rx) = channel();
         let (ftx, _) = channel();
@@ -181,5 +180,34 @@ impl Physics {
     /// Write access to a body.
     pub fn body_mut(&mut self, h: RigidBodyHandle) -> &mut RigidBody {
         &mut self.bodies[h]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::car::{DriveInput, drive, forward_speed};
+    use crate::stats::Stats;
+
+    #[test]
+    fn rotated_box_blocks_car() {
+        let wall = Static::Box { center: V2::new(0.0, 20.0), half: V2::new(6.0, 1.0), yaw: 0.785, height: 4.0 };
+        let mut p = Physics::new(&[wall]);
+        let car = p.add_car(0, V2::new(0.0, 0.0), 0.0);
+        let hd = Stats { speed: 5, cornering: 5, grip: 5 }.handling();
+        let mut hit = false;
+        for _ in 0..120 {
+            drive(p.body_mut(car), &hd, DriveInput { throttle: 1.0, steer: 0.0 }, 1.0 / 60.0);
+            for c in p.step(1.0 / 60.0) {
+                hit |= matches!((c.a, c.b), (Tag::Car(0), Tag::Building) | (Tag::Building, Tag::Car(0)));
+            }
+            let t = p.body(car).translation();
+            let (dx, dz) = (t.x, t.z - 20.0);
+            let (c, s) = (0.785f32.cos(), 0.785f32.sin());
+            let (lx, lz) = (dx * c - dz * s, dx * s + dz * c);
+            assert!(lx.abs() > 6.0 || lz.abs() > 1.0, "car centre inside wall at ({}, {})", t.x, t.z);
+        }
+        assert!(hit);
+        assert!(forward_speed(p.body(car)).is_finite());
     }
 }

@@ -79,7 +79,7 @@ impl Game {
     /// Starts a match on map `seed` with the player's chosen stats.
     pub fn new(seed: u32, player: Stats) -> Game {
         let map = Map::generate(seed);
-        let mut physics = Physics::new(&map);
+        let mut physics = Physics::new(&map.statics());
         let mut rng = Rng::new(seed as u64 ^ 0xF1A6_0000);
         let flags = Flags::new(&map, &mut rng);
 
