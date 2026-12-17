@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import "./style.css";
-import init, { GameHandle } from "./wasm/game.js";
+import init, { GameHandle, body_for_stats } from "./wasm/game.js";
 import { createInput } from "./input";
 import { CAR_COLORS, createWorld } from "./render";
 import { createChaseCam } from "./camera";
 import { createHud } from "./hud";
 import { createFx } from "./fx";
 import { showEnd, showStart, type StatValues } from "./menu";
-import { loadCarModels } from "./cars";
+import { loadCarModels, type BodyKind } from "./cars";
+import { createPreview } from "./preview";
 import { createSkids } from "./skids";
 import { createSpeedLines, speedLineIntensity } from "./speedlines";
 
@@ -75,7 +76,7 @@ function start(seed: number, stats: StatValues) {
 function finish(m: Match, winners: number[]) {
   m.running = false;
   m.hud.remove();
-  showEnd(Array.from(m.game.scores()), winners, NAMES, () => showStart(start, last));
+  showEnd(Array.from(m.game.scores()), winners, NAMES, () => openStart(last));
 }
 
 const dir = new THREE.Vector3();
@@ -112,4 +113,20 @@ renderer.setAnimationLoop((now) => {
   renderer.render(m.scene, camera);
 });
 
-showStart(start);
+/** Shows the start screen with a live preview of the car the sliders pick. */
+function openStart(initial?: { seed: number; stats: StatValues }) {
+  let preview: ReturnType<typeof createPreview> | null = null;
+  showStart(
+    (seed, stats) => {
+      preview?.dispose();
+      start(seed, stats);
+    },
+    initial,
+    (s) => {
+      preview ??= createPreview(document.querySelector<HTMLElement>(".screen .preview")!, models);
+      preview.setKind(body_for_stats(s.speed, s.cornering, s.grip) as BodyKind);
+    },
+  );
+}
+
+openStart();

@@ -29,3 +29,7 @@ button { font: inherit; cursor: pointer; }
 .arrow span { font-size: 14px; }
 
 .speedlines { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+.garage { display: flex; gap: 16px; align-items: stretch; }
+.preview { background: #0003; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.preview canvas { display: block; }
+.body-name { font-weight: bold; letter-spacing: 3px; font-style: italic; }
