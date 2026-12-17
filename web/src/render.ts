@@ -1,6 +1,15 @@
 import * as THREE from "three";
 import type { GameHandle } from "./wasm/game.js";
 
+/** Matches the sim's post-respawn invulnerability window. */
+export const INVULN_TIME = 1.5;
+const BLINK_HZ = 10;
+
+/** Whether a car mesh should be drawn this frame; invulnerable cars flash. */
+export function blinkVisible(alive: boolean, blinking: boolean, t: number): boolean {
+  return alive && (!blinking || Math.floor(t * BLINK_HZ) % 2 === 0);
+}
+
 export const CAR_COLORS = [0xe63946, 0x2a9df4, 0xffb703, 0x8ac926, 0x9b5de5, 0xff6fb5];
 
 function pastel(i: number): THREE.Color {
@@ -47,6 +56,7 @@ export function createWorld(scene: THREE.Scene, game: GameHandle) {
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), new THREE.MeshStandardMaterial({ color: 0x7cc35a }));
   ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.1;
   scene.add(ground);
 
   const rw = game.road_width();
@@ -83,13 +93,18 @@ export function createWorld(scene: THREE.Scene, game: GameHandle) {
     return f;
   });
 
+  const blinkUntil = cars.map(() => 0);
+
   return {
     cars,
+    blink(car: number, now: number) {
+      blinkUntil[car] = now + INVULN_TIME;
+    },
     update(game: GameHandle, t: number) {
       const tr = game.transforms();
       cars.forEach((c, i) => {
         const o = i * 9;
-        c.visible = tr[o + 8] === 1;
+        c.visible = blinkVisible(tr[o + 8] === 1, t < blinkUntil[i], t);
         c.position.set(tr[o], tr[o + 1], tr[o + 2]);
         c.quaternion.set(tr[o + 3], tr[o + 4], tr[o + 5], tr[o + 6]);
       });

@@ -23,7 +23,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(devicePixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 1500);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.5, 1500);
 addEventListener("resize", () => {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
@@ -80,6 +80,7 @@ renderer.setAnimationLoop((now) => {
     for (const e of JSON.parse(m.game.drain_events()) as SimEvent[]) {
       if (e.type === "BotExploded") m.fx.explode(e.x, e.z);
       else if (e.type === "CarHit") m.fx.spin(e.car);
+      else if (e.type === "BotRespawned") m.world.blink(e.car, now / 1000);
       else if (e.type === "GameOver") finish(m, e.winners);
     }
   }
