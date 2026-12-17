@@ -9,12 +9,14 @@ import { createFx } from "./fx";
 import { showEnd, showStart, type StatValues } from "./menu";
 import { loadCarModels, type BodyKind } from "./cars";
 import { createPreview } from "./preview";
-import { createSkids } from "./skids";
+import { createSkids, skidIntensity } from "./skids";
+import { createAudio, type MatchSound } from "./audio";
 import { createSpeedLines, speedLineIntensity } from "./speedlines";
 
 type SimEvent =
   | { type: "FlagCollected"; flag: number; car: number }
   | { type: "CarHit"; car: number }
+  | { type: "PlayerBump"; impact: number }
   | { type: "BotExploded"; car: number; x: number; z: number }
   | { type: "BotRespawned"; car: number }
   | { type: "GameOver"; winners: number[] };
@@ -37,6 +39,10 @@ addEventListener("resize", () => {
   camera.updateProjectionMatrix();
 });
 const input = createInput(window);
+const audio = createAudio();
+addEventListener("keydown", (e) => {
+  if (e.code === "KeyM" && !e.repeat) match?.hud.setMuted(audio.toggleMute());
+});
 
 type Match = {
   game: GameHandle;
@@ -47,6 +53,7 @@ type Match = {
   fx: ReturnType<typeof createFx>;
   skids: ReturnType<typeof createSkids>;
   lines: ReturnType<typeof createSpeedLines>;
+  sound: MatchSound;
   topSpeed: number;
   running: boolean;
 };
@@ -59,6 +66,7 @@ function disposeMatch(m: Match) {
   m.fx.dispose();
   m.skids.dispose();
   m.lines.dispose();
+  m.sound.stop();
   if (m.running) m.hud.remove();
   m.game.free();
   renderer.renderLists.dispose();
@@ -75,10 +83,11 @@ function start(seed: number, stats: StatValues) {
     scene,
     world,
     chase: createChaseCam(camera),
-    hud: createHud(NAMES),
+    hud: createHud(NAMES, audio.muted),
     fx: createFx(scene, world.cars, models, game.body_kinds()),
     skids: createSkids(scene, world.cars),
     lines: createSpeedLines(),
+    sound: audio.startMatch(),
     topSpeed: game.top_speeds()[0],
     running: true,
   };
@@ -87,6 +96,7 @@ function start(seed: number, stats: StatValues) {
 function finish(m: Match, winners: number[]) {
   m.running = false;
   m.hud.remove();
+  m.sound.stop();
   showEnd(Array.from(m.game.scores()), winners, NAMES, () => openStart(last));
 }
 
@@ -102,7 +112,12 @@ renderer.setAnimationLoop((now) => {
     for (const e of JSON.parse(m.game.drain_events()) as SimEvent[]) {
       if (e.type === "FlagCollected") {
         m.world.flags.pickup(m.world.cars[e.car].root, CAR_COLORS[e.car]);
-      } else if (e.type === "BotExploded") m.fx.explode(e.x, e.z, e.car);
+        if (e.car === 0) m.sound.ding();
+      } else if (e.type === "BotExploded") {
+        m.fx.explode(e.x, e.z, e.car);
+        const p = m.world.cars[0].root.position;
+        m.sound.boom(Math.hypot(e.x - p.x, e.z - p.z));
+      } else if (e.type === "PlayerBump") m.sound.bash(e.impact);
       else if (e.type === "CarHit") m.fx.spin(e.car);
       else if (e.type === "BotRespawned") {
         m.fx.respawned(e.car);
@@ -116,6 +131,7 @@ renderer.setAnimationLoop((now) => {
   const tr = m.game.transforms();
   m.skids.update(tr, now / 1000, dt);
   m.lines.update(m.running ? speedLineIntensity(tr[7], m.topSpeed) : 0);
+  if (m.running) m.sound.update(tr[7], m.topSpeed, tr[11], tr[8] === 1 ? skidIntensity(tr[9], tr[11], tr[7]) : 0);
   m.chase.update(tr[0], tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], m.topSpeed, dt);
   if (m.running) {
     camera.getWorldDirection(dir);
@@ -129,6 +145,7 @@ function openStart(initial?: { seed: number; stats: StatValues }) {
   let preview: ReturnType<typeof createPreview> | null = null;
   showStart(
     (seed, stats) => {
+      audio.unlock();
       preview?.dispose();
       start(seed, stats);
     },

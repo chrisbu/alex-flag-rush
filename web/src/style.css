@@ -33,3 +33,4 @@ button { font: inherit; cursor: pointer; }
 .preview { background: #0003; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .preview canvas { display: block; }
 .body-name { font-weight: bold; letter-spacing: 3px; font-style: italic; }
+.muted { position: absolute; top: 70px; left: 22px; font-size: 18px; opacity: 0.85; }
