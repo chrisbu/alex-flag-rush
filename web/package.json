@@ -6,7 +6,8 @@
     "wasm": "wasm-pack build ../crates/game --target web --out-dir ../../web/src/wasm",
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "models": "${BLENDER_BIN:-$HOME/opt/blender-5.3.1-linux-x64/blender} -b --python-exit-code 1 --factory-startup -P ../tools/blender/make_cars.py -- public/models/cars.glb"
   },
   "dependencies": {
     "three": "^0.187.0"
