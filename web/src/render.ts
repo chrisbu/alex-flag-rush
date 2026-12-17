@@ -67,6 +67,19 @@ export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarMod
     cars,
     city,
     flags,
+    /** Frees everything this world created except the shared car models. */
+    dispose() {
+      city.dispose();
+      flags.dispose();
+      cars.forEach((c) => {
+        scene.remove(c.root);
+        c.paint.dispose();
+      });
+      scene.remove(sky, sun, sun.target);
+      sky.geometry.dispose();
+      (sky.material as THREE.Material).dispose();
+      sun.dispose();
+    },
     blink(car: number, now: number) {
       blinkUntil[car] = now + INVULN_TIME;
     },

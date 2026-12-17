@@ -53,9 +53,20 @@ type Match = {
 let match: Match | null = null;
 let last = { seed: 0, stats: { speed: 5, cornering: 5, grip: 5 } as StatValues };
 
+/** Tears down a finished match's scene, effects, overlay and sim. */
+function disposeMatch(m: Match) {
+  m.world.dispose();
+  m.fx.dispose();
+  m.skids.dispose();
+  m.lines.dispose();
+  if (m.running) m.hud.remove();
+  m.game.free();
+  renderer.renderLists.dispose();
+}
+
 function start(seed: number, stats: StatValues) {
   last = { seed, stats };
-  match?.game.free();
+  if (match) disposeMatch(match);
   const game = new GameHandle(seed, stats.speed, stats.cornering, stats.grip);
   const scene = new THREE.Scene();
   const world = createWorld(scene, game, models);
