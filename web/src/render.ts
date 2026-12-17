@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import type { GameHandle } from "./wasm/game.js";
 
+/** Floats per car in `GameHandle.transforms()`; matches the sim's CAR_STRIDE. */
+export const CAR_STRIDE = 12;
+
 /** Matches the sim's post-respawn invulnerability window. */
 export const INVULN_TIME = 1.5;
 const BLINK_HZ = 10;
@@ -82,7 +85,7 @@ export function createWorld(scene: THREE.Scene, game: GameHandle) {
     scene.add(m);
   }
 
-  const cars = Array.from({ length: game.transforms().length / 9 }, (_, i) => {
+  const cars = Array.from({ length: game.transforms().length / CAR_STRIDE }, (_, i) => {
     const c = makeCar(CAR_COLORS[i % CAR_COLORS.length]);
     scene.add(c);
     return c;
@@ -103,7 +106,7 @@ export function createWorld(scene: THREE.Scene, game: GameHandle) {
     update(game: GameHandle, t: number) {
       const tr = game.transforms();
       cars.forEach((c, i) => {
-        const o = i * 9;
+        const o = i * CAR_STRIDE;
         c.visible = blinkVisible(tr[o + 8] === 1, t < blinkUntil[i], t);
         c.position.set(tr[o], tr[o + 1], tr[o + 2]);
         c.quaternion.set(tr[o + 3], tr[o + 4], tr[o + 5], tr[o + 6]);

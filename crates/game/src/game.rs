@@ -10,6 +10,8 @@ use rapier3d::prelude::*;
 use serde::Serialize;
 
 pub const BOT_COUNT: usize = 5;
+/// Floats per car in `car_transforms`.
+pub const CAR_STRIDE: usize = 12;
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 pub const MAX_SUBSTEPS: usize = 8;
 /// Minimum change in horizontal velocity across the impact step, so grazing a wall at speed is survivable.
@@ -45,6 +47,7 @@ struct Car {
     pre_speed: f32,
     pre_vel: Vector,
     brain: BotBrain,
+    applied: DriveInput,
 }
 
 /// A whole match: world, cars, flags, clock.
@@ -102,6 +105,7 @@ impl Game {
                 pre_speed: 0.0,
                 pre_vel: Vector::ZERO,
                 brain: BotBrain::new(),
+                applied: DriveInput { throttle: 0.0, steer: 0.0 },
             };
             car.pose = pose_of(physics.body(body));
             cars.push(car);
@@ -136,6 +140,7 @@ impl Game {
     fn tick(&mut self, input_bits: u32) {
         let dt = FIXED_DT;
         for i in 0..self.cars.len() {
+            self.cars[i].applied = DriveInput { throttle: 0.0, steer: 0.0 };
             let Some(h) = self.cars[i].body else { continue };
             if self.cars[i].spin > 0.0 {
                 self.cars[i].spin -= dt;
@@ -149,6 +154,7 @@ impl Game {
                 };
                 let hd = self.cars[i].handling;
                 drive(self.physics.body_mut(h), &hd, input, dt);
+                self.cars[i].applied = input;
             }
             let v = horizontal(self.physics.body(h).linvel());
             self.cars[i].pre_vel = v;
@@ -264,14 +270,19 @@ impl Game {
         std::mem::take(&mut self.events)
     }
 
-    /// 9 floats per car: x, y, z, qx, qy, qz, qw, forward speed, alive.
+    /// `CAR_STRIDE` floats per car: x, y, z, qx, qy, qz, qw, forward speed,
+    /// alive, lateral speed (+ = sliding right), applied steer, applied throttle.
     pub fn car_transforms(&self) -> Vec<f32> {
-        let mut out = Vec::with_capacity(self.cars.len() * 9);
+        let mut out = Vec::with_capacity(self.cars.len() * CAR_STRIDE);
         for c in &self.cars {
             out.extend_from_slice(&c.pose);
             match c.body {
-                Some(h) => out.extend_from_slice(&[forward_speed(self.physics.body(h)), 1.0]),
-                None => out.extend_from_slice(&[0.0, 0.0]),
+                Some(h) => {
+                    let b = self.physics.body(h);
+                    let lateral = b.linvel().dot(*b.rotation() * Vector::NEG_X);
+                    out.extend_from_slice(&[forward_speed(b), 1.0, lateral, c.applied.steer, c.applied.throttle]);
+                }
+                None => out.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 0.0]),
             }
         }
         out
@@ -344,12 +355,12 @@ mod tests {
     }
 
     fn alive(g: &Game, car: usize) -> bool {
-        g.car_transforms()[car * 9 + 8] == 1.0
+        g.car_transforms()[car * CAR_STRIDE + 8] == 1.0
     }
 
     fn pos(g: &Game, car: usize) -> (V2, f32) {
         let t = g.car_transforms();
-        (V2::new(t[car * 9], t[car * 9 + 2]), t[car * 9 + 1])
+        (V2::new(t[car * CAR_STRIDE], t[car * CAR_STRIDE + 2]), t[car * CAR_STRIDE + 1])
     }
 
     fn run(g: &mut Game, secs: f32, bits: u32) -> Vec<Event> {
@@ -374,7 +385,7 @@ mod tests {
     #[test]
     fn spawn_layout() {
         let g = game();
-        assert_eq!(g.car_transforms().len(), 6 * 9);
+        assert_eq!(g.car_transforms().len(), 6 * CAR_STRIDE);
         let nodes: Vec<V2> = (0..GRID * GRID).map(|n| g.map().node_pos(n)).collect();
         for i in 0..6 {
             assert!(alive(&g, i));
@@ -544,6 +555,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn inputs_echoed() {
+        let mut g = game();
+        run(&mut g, 0.5, 1 | 8);
+        let t = g.car_transforms();
+        assert_eq!((t[10], t[11]), (1.0, 1.0));
+    }
+
+    #[test]
+    fn lateral_sign_when_sliding_right() {
+        let mut g = game();
+        let (a, _) = open_road(&g);
+        g.place_car(0, a.add(V2::new(0.0, 10.0)), 0.0, 0.0);
+        let h = g.cars[0].body.unwrap();
+        g.physics.body_mut(h).set_linvel(Vector::new(-10.0, 0.0, 0.0), true);
+        g.step(FIXED_DT, 0);
+        assert!(g.car_transforms()[9] > 5.0, "{}", g.car_transforms()[9]);
+    }
+
+    #[test]
+    fn spinning_bot_reports_zero_inputs() {
+        let mut g = Game::new(42, Stats::new(5, 5, 5).unwrap());
+        let (a, _) = open_road(&g);
+        g.place_car(1, a.add(V2::new(0.0, 20.0)), 0.0, 0.0);
+        g.place_car(0, a.add(V2::new(0.0, 5.0)), 0.0, 30.0);
+        for _ in 0..60 {
+            g.step(FIXED_DT, 1);
+            if g.drain_events().iter().any(|e| matches!(e, Event::CarHit { car: 1 })) {
+                g.step(FIXED_DT, 1);
+                let t = g.car_transforms();
+                assert_eq!((t[CAR_STRIDE + 10], t[CAR_STRIDE + 11]), (0.0, 0.0));
+                return;
+            }
+        }
+        panic!("no CarHit");
     }
 
     #[test]

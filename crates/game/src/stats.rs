@@ -29,6 +29,15 @@ impl std::fmt::Display for StatsError {
 
 impl std::error::Error for StatsError {}
 
+/// Visual body style; numeric values cross the wasm boundary.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(u8)]
+pub enum BodyKind {
+    Wedge = 0,
+    Hotrod = 1,
+    Chunky = 2,
+}
+
 /// Driving parameters derived from stats.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Handling {
@@ -68,6 +77,17 @@ impl Stats {
             }
         }
         Stats { speed: v[0], cornering: v[1], grip: v[2] }
+    }
+
+    /// Body style from the strongest stat; ties go speed, cornering, grip.
+    pub fn body(&self) -> BodyKind {
+        if self.speed >= self.cornering && self.speed >= self.grip {
+            BodyKind::Wedge
+        } else if self.cornering >= self.grip {
+            BodyKind::Hotrod
+        } else {
+            BodyKind::Chunky
+        }
     }
 
     /// Maps stats to the arcade drive model's parameters.
@@ -110,6 +130,17 @@ mod tests {
         assert_eq!(s(10, 1, 4).top_speed, 60.0);
         assert!((s(1, 10, 4).turn_rate - 3.0).abs() < 1e-5);
         assert!((s(1, 4, 10).grip - 10.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn body_kind_table() {
+        let b = |a, c, g| Stats { speed: a, cornering: c, grip: g }.body();
+        assert_eq!(b(10, 1, 4), BodyKind::Wedge);
+        assert_eq!(b(1, 10, 4), BodyKind::Hotrod);
+        assert_eq!(b(1, 4, 10), BodyKind::Chunky);
+        assert_eq!(b(5, 5, 5), BodyKind::Wedge);
+        assert_eq!(b(3, 6, 6), BodyKind::Hotrod);
+        assert_eq!(b(4, 4, 7), BodyKind::Chunky);
     }
 
     #[test]

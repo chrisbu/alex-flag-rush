@@ -12,6 +12,12 @@ use game::Game;
 use stats::Stats;
 use wasm_bindgen::prelude::*;
 
+/// Body style index (0 wedge, 1 hot-rod, 2 chunky) for a stat split.
+#[wasm_bindgen]
+pub fn body_for_stats(speed: u8, cornering: u8, grip: u8) -> u8 {
+    Stats { speed, cornering, grip }.body() as u8
+}
+
 /// JS-facing handle to one match. Thin delegation to `Game`.
 #[wasm_bindgen]
 pub struct GameHandle(Game);
@@ -30,7 +36,8 @@ impl GameHandle {
         self.0.step(dt, input);
     }
 
-    /// 9 floats per car: x, y, z, qx, qy, qz, qw, forward speed, alive.
+    /// 12 floats per car: x, y, z, qx, qy, qz, qw, forward speed, alive,
+    /// lateral speed, applied steer, applied throttle.
     pub fn transforms(&self) -> Vec<f32> {
         self.0.car_transforms()
     }
@@ -85,6 +92,11 @@ impl GameHandle {
     /// 3 per car: speed, cornering, grip.
     pub fn car_stats(&self) -> Vec<u8> {
         self.0.car_stats().iter().flat_map(|s| [s.speed, s.cornering, s.grip]).collect()
+    }
+
+    /// Body style index per car, player first.
+    pub fn body_kinds(&self) -> Vec<u8> {
+        self.0.car_stats().iter().map(|s| s.body() as u8).collect()
     }
 
     /// Top speed (m/s) per car, player first.
