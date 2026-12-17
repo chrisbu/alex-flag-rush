@@ -1,3 +1,6 @@
+pub mod rng;
+pub mod stats;
+
 use wasm_bindgen::prelude::*;
 
 /// Build identifier, used as a wasm smoke test.
