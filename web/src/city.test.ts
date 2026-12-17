@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PASTELS, buildingStyle } from "./city";
+import { PASTELS, TRUNK_RADIUS, buildingStyle, treeCrowns } from "./city";
 
 describe("buildingStyle", () => {
   it("is deterministic per index", () => {
@@ -29,6 +29,17 @@ describe("buildingStyle", () => {
       const s = buildingStyle(i, 30);
       expect(PASTELS).toContain(s.color);
       expect(s.props.length).toBeLessThanOrEqual(3);
+    }
+  });
+});
+
+describe("trees", () => {
+  it("draws trunks as wide as the sim's tree collider", () => {
+    expect(TRUNK_RADIUS).toBe(0.6);
+  });
+  it("keeps canopies above car roofs", () => {
+    for (let i = 0; i < 200; i++) {
+      for (const c of treeCrowns(i)) expect(c.y - c.size).toBeGreaterThanOrEqual(2.5);
     }
   });
 });

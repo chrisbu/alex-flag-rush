@@ -14,6 +14,8 @@ const MARK_HALF_WIDTH = 0.14;
 const MARK_Y = 0.05;
 const MIN_SEGMENT = 0.3;
 const SMOKE_CAP = 150;
+const FADE_EVERY = 0.1;
+const MARK_RGB = [0.03, 0.03, 0.035, 0];
 const SMOKE_RATE = 30;
 const SMOKE_LIFE = 1;
 
@@ -24,6 +26,12 @@ export function skidIntensity(lateral: number, throttle: number, speed: number):
   const slide = lat > SLIDE_MIN && ratio > RATIO_START ? Math.min(1, (ratio - RATIO_START) / (RATIO_FULL - RATIO_START)) : 0;
   const brake = throttle <= BRAKE_THROTTLE && Math.abs(speed) > BRAKE_SPEED ? BRAKE_INTENSITY : 0;
   return Math.max(slide, brake);
+}
+
+/** Opacity of a mark of `strength` laid at `born`, fading to zero over its life; 0 for unused slots. */
+export function markAlpha(strength: number, born: number, now: number): number {
+  if (strength === 0) return 0;
+  return Math.max(0, strength * 0.9 * (1 - (now - born) / MARK_LIFE));
 }
 
 /** Fixed-capacity slot allocator that overwrites the oldest slot when full. */
@@ -78,6 +86,7 @@ export function createSkids(scene: THREE.Scene, cars: CarRig[]) {
   marks.frustumCulled = false;
   scene.add(marks);
   const ring = new Ring(MARK_CAP);
+  let fadeAccum = 0;
 
   const puff = puffTexture();
   const free: THREE.Sprite[] = Array.from({ length: SMOKE_CAP }, () => {
@@ -100,7 +109,14 @@ export function createSkids(scene: THREE.Scene, cars: CarRig[]) {
     positions.set([a.x + nx, MARK_Y, a.z + nz, a.x - nx, MARK_Y, a.z - nz, b.x - nx, MARK_Y, b.z - nz, b.x + nx, MARK_Y, b.z + nz], i * 12);
     born[i] = now;
     strength[i] = k;
+    posAttr.addUpdateRange(i * 12, 12);
     posAttr.needsUpdate = true;
+    for (let v = 0; v < 4; v++) {
+      colors.set(MARK_RGB, (i * 4 + v) * 4);
+      colors[(i * 4 + v) * 4 + 3] = markAlpha(k, now, now);
+    }
+    colAttr.addUpdateRange(i * 16, 16);
+    colAttr.needsUpdate = true;
   }
 
   return {
@@ -135,11 +151,23 @@ export function createSkids(scene: THREE.Scene, cars: CarRig[]) {
         }
         if (k === 0) owed[c] = 0;
       });
-      for (let i = 0; i < MARK_CAP; i++) {
-        const a = Math.max(0, strength[i] * 0.9 * (1 - (now - born[i]) / MARK_LIFE));
-        for (let v = 0; v < 4; v++) colors.set([0.03, 0.03, 0.035, a], (i * 4 + v) * 4);
+      fadeAccum += dt;
+      if (fadeAccum >= FADE_EVERY) {
+        fadeAccum = 0;
+        let lo = MARK_CAP, hi = -1;
+        for (let i = 0; i < MARK_CAP; i++) {
+          if (strength[i] === 0) continue;
+          const a = markAlpha(strength[i], born[i], now);
+          if (a === 0) strength[i] = 0;
+          for (let v = 0; v < 4; v++) colors[(i * 4 + v) * 4 + 3] = a;
+          lo = Math.min(lo, i);
+          hi = i;
+        }
+        if (hi >= 0) {
+          colAttr.addUpdateRange(lo * 16, (hi - lo + 1) * 16);
+          colAttr.needsUpdate = true;
+        }
       }
-      colAttr.needsUpdate = true;
       for (let i = live.length - 1; i >= 0; i--) {
         const s = live[i];
         s.age += dt;

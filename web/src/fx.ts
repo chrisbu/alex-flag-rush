@@ -13,6 +13,7 @@ const SMOKE_PUFFS = 10;
 type Puff = { mesh: THREE.Mesh<THREE.IcosahedronGeometry, THREE.MeshToonMaterial> };
 type Live = {
   puff: Puff;
+  size: number;
   vel: THREE.Vector3;
   age: number;
   life: number;
@@ -25,6 +26,11 @@ type Wreck = { obj: THREE.Object3D; vel: THREE.Vector3; tumble: THREE.Vector3; a
 type Flyer = { obj: THREE.Object3D; vel: THREE.Vector3; spin: number; bounces: number; age: number };
 type Text = { sprite: THREE.Sprite; age: number };
 type Star = { mesh: THREE.Mesh; car: number; phase: number; age: number };
+
+/** Blob size after `age` seconds: grows linearly, so frame rate doesn't change it. */
+export function puffScale(size: number, grow: number, age: number): number {
+  return size * (1 + grow * age);
+}
 
 /** Tinted "BOOM!" lettering. */
 function boomTexture(): THREE.CanvasTexture {
@@ -53,7 +59,7 @@ export function createFx(scene: THREE.Scene, cars: CarRig[], models: CarModels, 
   const starMat = new THREE.MeshBasicMaterial({ color: 0xffee55 });
   const made: Puff[] = [];
   const pool = new Pool<Puff>(() => {
-    const p = { mesh: new THREE.Mesh(blobGeo, toon(0xffffff, { transparent: true })) };
+    const p = { mesh: new THREE.Mesh(blobGeo, toon(0xffffff, { transparent: true, depthWrite: false })) };
     made.push(p);
     return p;
   }, PUFF_CAP);
@@ -72,7 +78,7 @@ export function createFx(scene: THREE.Scene, cars: CarRig[], models: CarModels, 
     p.mesh.material.opacity = 1;
     p.mesh.material.color.setHex(from);
     scene.add(p.mesh);
-    puffs.push({ puff: p, vel, age: 0, life, grow, from: new THREE.Color(from), to: new THREE.Color(to), gravity });
+    puffs.push({ puff: p, size, vel, age: 0, life, grow, from: new THREE.Color(from), to: new THREE.Color(to), gravity });
   }
 
   /** A ring of grey-to-white smoke puffs at `pos`. */
@@ -155,7 +161,7 @@ export function createFx(scene: THREE.Scene, cars: CarRig[], models: CarModels, 
         }
         p.vel.y -= p.gravity * dt;
         p.puff.mesh.position.addScaledVector(p.vel, dt);
-        p.puff.mesh.scale.multiplyScalar(1 + p.grow * dt);
+        p.puff.mesh.scale.setScalar(puffScale(p.size, p.grow, p.age));
         p.puff.mesh.material.color.lerpColors(p.from, p.to, t);
         p.puff.mesh.material.opacity = 1 - t * t;
       }

@@ -9,6 +9,9 @@ const ROAD_COLOR = 0x4a4e57;
 const GRASS_COLOR = 0x7cc35a;
 const KERB_COLOR = 0xe8e8e8;
 const OUTLINE_COLOR = 0x111111;
+/** Matches the sim's TREE_RADIUS so the trunk is exactly what you hit. */
+export const TRUNK_RADIUS = 0.6;
+const CROWN_BASE = 2.6;
 const TREE_GREENS = [0x3fa34d, 0x5cc85c, 0x2e8b57];
 const WINDOW_PITCH = 3;
 const OUTLINE = 0.15;
@@ -105,6 +108,16 @@ function mtx(x: number, y: number, z: number, sx: number, sy: number, sz: number
   tmp.scale.set(sx, sy, sz);
   tmp.updateMatrix();
   return tmp.matrix.clone();
+}
+
+/** Seeded canopy blobs for tree `seed`, positioned relative to the trunk; their bottoms stay above car roofs. */
+export function treeCrowns(seed: number): { dx: number; dz: number; y: number; size: number; ry: number; color: number }[] {
+  const r = rng(seed + 101);
+  const blobs = 2 + Math.floor(r() * 2);
+  return Array.from({ length: blobs }, (_, b) => {
+    const size = 1.5 + r() * 0.8;
+    return { dx: (r() - 0.5) * 1.4, dz: (r() - 0.5) * 1.4, y: CROWN_BASE + size + b * 0.9, size, ry: r() * 6, color: TREE_GREENS[Math.floor(r() * TREE_GREENS.length)] };
+  });
 }
 
 /** Builds ground, roads with markings and kerbs, buildings, roof props and trees. */
@@ -217,19 +230,14 @@ export function buildCity(scene: THREE.Scene, game: GameHandle): { dispose(): vo
   const greens: number[] = [];
   for (let i = 0; i < trees.length; i += 2) {
     const [x, z] = [trees[i], trees[i + 1]];
-    const r = rng(i + 101);
-    trunks.push(mtx(x, 1.2, z, 0.5, 2.6, 0.5));
-    const blobs = 2 + Math.floor(r() * 2);
-    for (let b = 0; b < blobs; b++) {
-      const s = 1.5 + r() * 0.8;
-      const [bx, by, bz] = [x + (r() - 0.5) * 1.4, 3.2 + b * 0.9, z + (r() - 0.5) * 1.4];
-      const ry = r() * 6;
-      crowns.push(mtx(bx, by, bz, s, s, s, ry));
-      crownShells.push(mtx(bx, by, bz, s + 0.12, s + 0.12, s + 0.12, ry));
-      greens.push(TREE_GREENS[Math.floor(r() * TREE_GREENS.length)]);
+    trunks.push(mtx(x, 1.4, z, 1, 3, 1));
+    for (const c of treeCrowns(i)) {
+      crowns.push(mtx(x + c.dx, c.y, z + c.dz, c.size, c.size, c.size, c.ry));
+      crownShells.push(mtx(x + c.dx, c.y, z + c.dz, c.size + 0.12, c.size + 0.12, c.size + 0.12, c.ry));
+      greens.push(c.color);
     }
   }
-  const trunkMesh = instanced(new THREE.CylinderGeometry(0.35, 0.5, 1, 8), toon(0x8b5a2b), trunks);
+  const trunkMesh = instanced(new THREE.CylinderGeometry(TRUNK_RADIUS * 0.75, TRUNK_RADIUS, 1, 10), toon(0x8b5a2b), trunks);
   const blob = new THREE.IcosahedronGeometry(1, 0);
   const crownMesh = instanced(blob, toon(0xffffff), crowns, greens);
   trunkMesh.castShadow = crownMesh.castShadow = true;
