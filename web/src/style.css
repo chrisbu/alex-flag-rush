@@ -1,0 +1,29 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #9fd8ff; font-family: "Trebuchet MS", system-ui, sans-serif; }
+canvas { display: block; }
+button { font: inherit; cursor: pointer; }
+
+.screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(circle at 50% 30%, #ffcf3fdd, #ff5d3bdd 60%, #6a1b9add); color: #fff; text-shadow: 0 3px 0 #0005; }
+.screen h1 { font-size: 88px; margin: 0; letter-spacing: 4px; font-style: italic; transform: rotate(-3deg); }
+.screen .tag, .screen .hint { margin: 0; opacity: 0.9; }
+.stats { background: #0003; padding: 16px 24px; border-radius: 16px; display: grid; gap: 10px; }
+.stats label { display: grid; grid-template-columns: 110px 220px 30px; align-items: center; gap: 10px; text-transform: uppercase; font-weight: bold; }
+.stats input { accent-color: #ffd60a; }
+.seed { display: flex; gap: 8px; align-items: center; }
+.seed input { width: 130px; padding: 6px 8px; border-radius: 8px; border: 0; font: inherit; }
+.seed .dice { border: 0; border-radius: 8px; padding: 4px 10px; font-size: 20px; }
+.go { font-size: 34px; font-weight: bold; padding: 12px 48px; border: 0; border-radius: 999px; background: #ffd60a; color: #5a1800; box-shadow: 0 6px 0 #a07800; }
+.go:active { transform: translateY(4px); box-shadow: 0 2px 0 #a07800; }
+.final { list-style: none; padding: 0; margin: 0; min-width: 260px; font-size: 24px; }
+.final li { display: flex; justify-content: space-between; padding: 4px 12px; }
+.final li.win { background: #ffd60a55; border-radius: 8px; }
+
+.hud { position: fixed; inset: 0; pointer-events: none; color: #fff; text-shadow: 0 2px 0 #0008; font-weight: bold; }
+.timer { position: absolute; top: 14px; left: 20px; font-size: 48px; }
+.timer.low { color: #ff5d5d; }
+.board { position: absolute; top: 14px; right: 20px; list-style: none; margin: 0; padding: 8px 12px; background: #0004; border-radius: 12px; min-width: 150px; }
+.board li { display: flex; justify-content: space-between; gap: 16px; color: var(--c); font-size: 20px; }
+.board b { color: #fff; }
+.arrows { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 22px; }
+.arrow { display: flex; flex-direction: column; align-items: center; background: #0004; border-radius: 12px; padding: 6px 10px; min-width: 58px; }
+.arrow i { font-style: normal; font-size: 30px; color: #ffd60a; display: inline-block; }
+.arrow span { font-size: 14px; }

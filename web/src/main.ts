@@ -1,8 +1,21 @@
 import * as THREE from "three";
+import "./style.css";
 import init, { GameHandle } from "./wasm/game.js";
 import { createInput } from "./input";
 import { createWorld } from "./render";
 import { createChaseCam } from "./camera";
+import { createHud } from "./hud";
+import { createFx } from "./fx";
+import { showEnd, showStart, type StatValues } from "./menu";
+
+type SimEvent =
+  | { type: "FlagCollected"; flag: number; car: number }
+  | { type: "CarHit"; car: number }
+  | { type: "BotExploded"; car: number; x: number; z: number }
+  | { type: "BotRespawned"; car: number }
+  | { type: "GameOver"; winners: number[] };
+
+const NAMES = ["YOU", "BOT 1", "BOT 2", "BOT 3", "BOT 4", "BOT 5"];
 
 await init();
 
@@ -16,22 +29,69 @@ addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 });
-
 const input = createInput(window);
-const scene = new THREE.Scene();
-const game = new GameHandle((Math.random() * 2 ** 32) >>> 0, 5, 5, 5);
-const world = createWorld(scene, game);
-const chase = createChaseCam(camera);
-const topSpeed = game.top_speeds()[0];
 
-let last = performance.now();
+type Match = {
+  game: GameHandle;
+  scene: THREE.Scene;
+  world: ReturnType<typeof createWorld>;
+  chase: ReturnType<typeof createChaseCam>;
+  hud: ReturnType<typeof createHud>;
+  fx: ReturnType<typeof createFx>;
+  topSpeed: number;
+  running: boolean;
+};
+let match: Match | null = null;
+let last = { seed: 0, stats: { speed: 5, cornering: 5, grip: 5 } as StatValues };
+
+function start(seed: number, stats: StatValues) {
+  last = { seed, stats };
+  match?.game.free();
+  const game = new GameHandle(seed, stats.speed, stats.cornering, stats.grip);
+  const scene = new THREE.Scene();
+  const world = createWorld(scene, game);
+  match = {
+    game,
+    scene,
+    world,
+    chase: createChaseCam(camera),
+    hud: createHud(NAMES),
+    fx: createFx(scene, world.cars),
+    topSpeed: game.top_speeds()[0],
+    running: true,
+  };
+}
+
+function finish(m: Match, winners: number[]) {
+  m.running = false;
+  m.hud.remove();
+  showEnd(Array.from(m.game.scores()), winners, NAMES, () => showStart(start, last));
+}
+
+const dir = new THREE.Vector3();
+let prev = performance.now();
 renderer.setAnimationLoop((now) => {
-  const dt = (now - last) / 1000;
-  last = now;
-  game.step(dt, input.bits());
-  game.drain_events();
-  world.update(game, now / 1000);
-  const tr = game.transforms();
-  chase.update(tr[0], tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], topSpeed, dt);
-  renderer.render(scene, camera);
+  const dt = (now - prev) / 1000;
+  prev = now;
+  const m = match;
+  if (!m) return;
+  if (m.running) {
+    m.game.step(dt, input.bits());
+    for (const e of JSON.parse(m.game.drain_events()) as SimEvent[]) {
+      if (e.type === "BotExploded") m.fx.explode(e.x, e.z);
+      else if (e.type === "CarHit") m.fx.spin(e.car);
+      else if (e.type === "GameOver") finish(m, e.winners);
+    }
+  }
+  m.world.update(m.game, now / 1000);
+  m.fx.update(dt);
+  const tr = m.game.transforms();
+  m.chase.update(tr[0], tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], m.topSpeed, dt);
+  if (m.running) {
+    camera.getWorldDirection(dir);
+    m.hud.update(m.game.time_left(), m.game.scores(), m.game.nearest_flags(), { x: tr[0], z: tr[2] }, Math.atan2(dir.x, dir.z));
+  }
+  renderer.render(m.scene, camera);
 });
+
+showStart(start);
