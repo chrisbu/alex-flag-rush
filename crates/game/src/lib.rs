@@ -5,6 +5,8 @@ pub mod flags;
 pub mod game;
 pub mod map;
 pub mod physics;
+pub mod race;
+pub mod racebot;
 pub mod rng;
 pub mod rules;
 pub mod stats;

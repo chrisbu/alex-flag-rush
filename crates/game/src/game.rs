@@ -27,6 +27,10 @@ pub enum Event {
     BotExploded { car: usize, x: f32, z: f32 },
     BotRespawned { car: usize },
     GameOver { winners: Vec<usize> },
+    /// Seconds left on the start lights; 0 is GO.
+    Countdown { n: u32 },
+    LapCompleted { car: usize, lap: u32, time: f32 },
+    RaceFinished { order: Vec<usize>, player_time: f32, best_lap: f32 },
 }
 
 /// A whole match: world, cars, flags, clock.
