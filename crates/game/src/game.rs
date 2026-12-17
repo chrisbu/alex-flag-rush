@@ -99,7 +99,7 @@ impl Game {
 
     fn bot_input(&mut self, car: usize, h: RigidBodyHandle) -> DriveInput {
         let b = self.physics.body(h);
-        let view = CarView { pos: self.car_pos(h), yaw: yaw_of(b), speed: forward_speed(b), top_speed: self.cars[car].handling.top_speed, turn_rate: self.cars[car].handling.turn_rate };
+        let view = CarView { pos: self.car_pos(h), yaw: yaw_of(b), speed: forward_speed(b), top_speed: self.cars[car].handling.top_speed, turn_rate: self.cars[car].handling.turn_rate, grip: self.cars[car].handling.grip };
         self.cars[car].brain.think(view, &self.map, &self.flags, FIXED_DT)
     }
 

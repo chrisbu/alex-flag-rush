@@ -35,6 +35,8 @@ pub struct CarView {
     pub speed: f32,
     pub top_speed: f32,
     pub turn_rate: f32,
+    /// Lateral slide decay rate, 1/s.
+    pub grip: f32,
 }
 
 /// Per-bot driving state: current flag target and route.
@@ -164,7 +166,7 @@ mod tests {
     }
 
     fn view(p: V2, speed: f32) -> CarView {
-        CarView { pos: p, yaw: 0.0, speed, top_speed: 45.0, turn_rate: 2.0 }
+        CarView { pos: p, yaw: 0.0, speed, top_speed: 45.0, turn_rate: 2.0, grip: 5.75 }
     }
 
     #[test]
@@ -209,7 +211,7 @@ mod tests {
         b.target = Some(0);
         b.replan_in = 10.0;
         let f = flags_at(&[corner.add(V2::new(-40.0, 0.0))]);
-        let me = CarView { pos: corner.add(V2::new(0.0, -40.0)), yaw: 0.0, speed: 45.0, top_speed: 50.0, turn_rate: 2.0 };
+        let me = CarView { pos: corner.add(V2::new(0.0, -40.0)), yaw: 0.0, speed: 45.0, top_speed: 50.0, turn_rate: 2.0, grip: 5.75 };
         assert!(b.think(me, &m, &f, DT).throttle < 0.0);
         let slow = CarView { speed: 12.0, ..me };
         assert_eq!(b.think(slow, &m, &f, DT).throttle, 1.0);
@@ -227,7 +229,7 @@ mod tests {
         b.waypoints = vec![end, end.add(V2::new(0.0, 5.0))];
         b.target = Some(0);
         b.replan_in = 10.0;
-        let me = CarView { pos: a.add(V2::new(-6.0, 20.0)), yaw: 0.0, speed: 20.0, top_speed: 50.0, turn_rate: 2.0 };
+        let me = CarView { pos: a.add(V2::new(-6.0, 20.0)), yaw: 0.0, speed: 20.0, top_speed: 50.0, turn_rate: 2.0, grip: 5.75 };
         assert!(b.think(me, &m, &f, DT).steer < -0.7);
     }
 

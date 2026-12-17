@@ -52,6 +52,8 @@ pub struct Race {
     time: f32,
     over: bool,
     bots_frozen: bool,
+    /// The player's car drives itself with its race brain (tests and debugging).
+    autopilot: bool,
 }
 
 /// Signed shortest distance from `a` to `b` round a loop of `len`.
@@ -91,6 +93,7 @@ impl Race {
             time: 0.0,
             over: false,
             bots_frozen: false,
+            autopilot: false,
         }
     }
 
@@ -135,7 +138,7 @@ impl Race {
             } else {
                 let input = if !racing || (i > 0 && self.bots_frozen) {
                     DriveInput { throttle: 0.0, steer: 0.0 }
-                } else if i == 0 {
+                } else if i == 0 && !self.autopilot {
                     decode_input(input_bits)
                 } else {
                     self.bot_input(i, h, &others)
@@ -179,7 +182,7 @@ impl Race {
     fn bot_input(&mut self, i: usize, h: RigidBodyHandle, others: &[V2]) -> DriveInput {
         let b = self.physics.body(h);
         let hd = self.cars[i].handling;
-        let view = CarView { pos: car_pos(&self.physics, h), yaw: yaw_of(b), speed: forward_speed(b), top_speed: hd.top_speed, turn_rate: hd.turn_rate };
+        let view = CarView { pos: car_pos(&self.physics, h), yaw: yaw_of(b), speed: forward_speed(b), top_speed: hd.top_speed, turn_rate: hd.turn_rate, grip: hd.grip };
         let others: Vec<V2> = others.iter().copied().filter(|o| o.dist(view.pos) > 0.1).collect();
         self.cars[i].brain.think(view, &self.track, self.progress[i].idx, &others, FIXED_DT)
     }
@@ -570,4 +573,94 @@ mod tests {
         let order = r.positions();
         assert_eq!(&order[..2], &[3, 1]);
     }
+
+    struct BotRun {
+        laps: Vec<u32>,
+        explosions: usize,
+        stuck: Vec<usize>,
+        secs: f32,
+    }
+
+    /// Bots race alone (player parked in the infield) until all finish or 6 minutes pass.
+    fn bot_runs() -> &'static Vec<BotRun> {
+        static RUNS: std::sync::OnceLock<Vec<BotRun>> = std::sync::OnceLock::new();
+        RUNS.get_or_init(|| {
+            (0..5).map(|seed| {
+                let mut r = Race::new(stats(), seed);
+                r.skip_countdown();
+                r.place_car(0, V2::new(150.0, 150.0), 0.0, 0.0);
+                let mut explosions = 0;
+                let mut anchor: Vec<(f32, f32)> = (0..6).map(|i| (r.distance(i), 0.0)).collect();
+                let mut stuck = Vec::new();
+                let mut t = 0.0;
+                while t < 360.0 && r.laps()[1..].iter().any(|&l| l < LAPS) {
+                    r.step(FIXED_DT, 0);
+                    t += FIXED_DT;
+                    for e in r.drain_events() {
+                        if matches!(e, Event::BotExploded { .. }) {
+                            explosions += 1;
+                        }
+                    }
+                    for i in 1..6 {
+                        let d = r.distance(i);
+                        if r.cars[i].body.is_none() || d > anchor[i].0 + 5.0 {
+                            anchor[i] = (d, t);
+                        } else if t - anchor[i].1 > 8.0 && !stuck.contains(&i) {
+                            stuck.push(i);
+                        }
+                    }
+                }
+                BotRun { laps: r.laps()[1..].to_vec(), explosions, stuck, secs: t }
+            }).collect()
+        })
+    }
+
+    #[test]
+    fn bots_finish_races() {
+        let runs = bot_runs();
+        let total: usize = runs.iter().map(|r| r.explosions).sum();
+        for (seed, r) in runs.iter().enumerate() {
+            eprintln!("seed {seed}: laps {:?} explosions {} in {:.0}s", r.laps, r.explosions, r.secs);
+        }
+        for r in runs {
+            assert!(r.laps.iter().all(|&l| l == LAPS), "laps {:?}", r.laps);
+        }
+        let rate = total as f32 / (5.0 * 5.0 * LAPS as f32);
+        assert!(rate < 1.0, "explosions per bot per lap {rate}");
+    }
+
+    #[test]
+    fn bots_not_stuck() {
+        for (seed, r) in bot_runs().iter().enumerate() {
+            assert!(r.stuck.is_empty(), "seed {seed}: stuck bots {:?}", r.stuck);
+        }
+    }
+
+    #[test]
+    fn scripted_player_competitive() {
+        let mut podiums = 0;
+        for seed in 0..5 {
+            let mut r = Race::new(stats(), seed);
+            r.skip_countdown();
+            r.autopilot = true;
+            r.cars[0].brain.bravery = 1.0;
+            let mut t = 0.0;
+            let mut place = None;
+            while t < 360.0 && place.is_none() {
+                r.step(FIXED_DT, 0);
+                t += FIXED_DT;
+                for e in r.drain_events() {
+                    if let Event::RaceFinished { order, .. } = e {
+                        place = order.iter().position(|&c| c == 0);
+                    }
+                }
+            }
+            eprintln!("seed {seed}: player place {place:?} after {t:.0}s");
+            if place.is_some_and(|p| p < 3) {
+                podiums += 1;
+            }
+        }
+        assert!(podiums >= 3, "podiums {podiums}");
+    }
+
 }
