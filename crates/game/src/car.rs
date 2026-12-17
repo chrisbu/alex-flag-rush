@@ -4,7 +4,8 @@ use rapier3d::prelude::*;
 const BRAKE: f32 = 35.0;
 const REVERSE_ACCEL: f32 = 15.0;
 const REVERSE_MAX: f32 = 12.0;
-const COAST_DRAG: f32 = 4.0;
+const COAST_BASE: f32 = 4.6;
+const COAST_PER_SPEED: f32 = 0.15;
 const STEER_FULL_SPEED: f32 = 8.0;
 const HIGH_SPEED_STEER_LOSS: f32 = 0.35;
 
@@ -49,7 +50,7 @@ pub fn drive(body: &mut RigidBody, h: &Handling, input: DriveInput, dt: f32) {
     } else if input.throttle < 0.0 {
         v_f = (v_f - REVERSE_ACCEL * dt).max(-REVERSE_MAX);
     } else {
-        v_f -= v_f.signum() * (COAST_DRAG * dt).min(v_f.abs());
+        v_f -= v_f.signum() * ((COAST_BASE + COAST_PER_SPEED * v_f.abs()) * dt).min(v_f.abs());
     }
     v_lat *= (-h.grip * dt).exp();
 
@@ -125,6 +126,24 @@ mod tests {
         run(&mut p, car, &hd, DriveInput { throttle: 1.0, steer: 0.0 }, 10.0);
         let v = forward_speed(p.body(car));
         assert!(v > 0.9 * hd.top_speed && v <= hd.top_speed + 0.5, "v={v}");
+    }
+
+    #[test]
+    fn coast_is_drag_like() {
+        let mut p = open_world();
+        let car = p.add_car(0, V2::new(0.0, 0.0), 0.0);
+        let hd = h(10, 1, 4);
+        run(&mut p, car, &hd, NONE, 0.2);
+        set_forward(&mut p, car, 45.0);
+        run(&mut p, car, &hd, NONE, 2.5);
+        let v = forward_speed(p.body(car));
+        assert!((18.0..26.0).contains(&v), "2.5 s: v={v}");
+        run(&mut p, car, &hd, NONE, 1.5);
+        let v = forward_speed(p.body(car));
+        assert!(v > 2.0, "4 s: v={v}");
+        run(&mut p, car, &hd, NONE, 3.0);
+        let v = forward_speed(p.body(car));
+        assert!(v < 0.5, "7 s: v={v}");
     }
 
     #[test]

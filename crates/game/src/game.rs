@@ -31,6 +31,8 @@ const REST_Y: f32 = 0.5;
 pub enum Event {
     FlagCollected { flag: usize, car: usize },
     CarHit { car: usize },
+    /// The player hit a building or a car; `impact` is speed lost or closing speed, m/s.
+    PlayerBump { impact: f32 },
     BotExploded { car: usize, x: f32, z: f32 },
     BotRespawned { car: usize },
     GameOver { winners: Vec<usize> },
@@ -210,7 +212,9 @@ impl Game {
         if i == 0 {
             let b = self.physics.body_mut(h);
             let v = b.linvel();
-            b.set_linvel(Vector::new(v.x * WALL_SPEED_KEEP, v.y, v.z * WALL_SPEED_KEEP), true);
+            let kept = Vector::new(v.x * WALL_SPEED_KEEP, 0.0, v.z * WALL_SPEED_KEEP);
+            b.set_linvel(Vector::new(kept.x, v.y, kept.z), true);
+            self.events.push(Event::PlayerBump { impact: (self.cars[0].pre_vel - kept).length() });
         } else if (self.cars[i].pre_vel - horizontal(self.physics.body(h).linvel())).length() >= EXPLODE_SPEED && self.cars[i].invuln <= 0.0 {
             let p = self.car_pos(h);
             self.physics.remove_car(h);
@@ -223,6 +227,7 @@ impl Game {
 
     fn player_contact(&mut self, bot: usize) {
         let (Some(ph), Some(bh)) = (self.cars[0].body, self.cars[bot].body) else { return };
+        self.events.push(Event::PlayerBump { impact: (self.cars[0].pre_vel - self.cars[bot].pre_vel).length() });
         let to_bot = horizontal(self.physics.body(bh).translation() - self.physics.body(ph).translation()).normalize_or_zero();
         let player_closing = self.cars[0].pre_vel.dot(to_bot);
         let bot_closing = -self.cars[bot].pre_vel.dot(to_bot);
@@ -408,6 +413,25 @@ mod tests {
         run(&mut g, 1.0, 0);
         let v = g.car_transforms()[7];
         assert!(v <= 0.5 && v.abs() <= 18.0, "v={v}");
+    }
+
+    #[test]
+    fn player_bump_on_building() {
+        let mut g = game();
+        g.place_car(0, wall_spot(&g), 0.0, 30.0);
+        let ev = run(&mut g, 1.0, 0);
+        assert!(ev.iter().any(|e| matches!(e, Event::PlayerBump { impact } if *impact > 5.0)), "{ev:?}");
+    }
+
+    #[test]
+    fn player_bump_on_bot() {
+        let mut g = game();
+        let (a, _) = open_road(&g);
+        g.place_car(1, a.add(V2::new(0.0, 20.0)), 0.0, 0.0);
+        g.place_car(0, a.add(V2::new(0.0, 5.0)), 0.0, 30.0);
+        let ev = run(&mut g, 1.0, 1);
+        assert!(ev.iter().any(|e| matches!(e, Event::CarHit { car: 1 })));
+        assert!(ev.iter().any(|e| matches!(e, Event::PlayerBump { impact } if *impact > 5.0)), "{ev:?}");
     }
 
     #[test]
