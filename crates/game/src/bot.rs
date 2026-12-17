@@ -5,13 +5,23 @@ use std::f32::consts::PI;
 
 const REPLAN_EVERY: f32 = 1.0;
 const WAYPOINT_REACHED: f32 = 9.0;
+/// Distance ahead along the current road segment that the bot steers at.
+const LOOKAHEAD: f32 = 12.0;
 const STEER_GAIN: f32 = 2.0;
 const BRAKE_THROTTLE: f32 = -0.3;
 const SHARP_ANGLE: f32 = 0.6;
-const SHARP_SPEED_FRAC: f32 = 0.45;
-const CORNER_LOOKAHEAD: f32 = 25.0;
+/// Throttle while turning sharply below corner speed, to keep the arc tight.
+const CRAWL_THROTTLE: f32 = 0.6;
+/// Beyond this angle the target is behind and the bot needs a U-turn.
+const TURNAROUND_ANGLE: f32 = 1.6;
+/// U-turns must fit inside one road width.
+const TURNAROUND_SPEED: f32 = 5.0;
 const CORNER_TURN: f32 = 1.0;
-const CORNER_SPEED: f32 = 22.0;
+/// Corner entry speed per rad/s of turn rate (≈ a 8 m turning radius).
+const CORNER_SPEED_PER_TURN: f32 = 6.0;
+/// Deceleration assumed when planning, below the real brake so bots arrive slow.
+const PLAN_DECEL: f32 = 25.0;
+const CORNER_MARGIN: f32 = WAYPOINT_REACHED + 6.0;
 const STUCK_SPEED: f32 = 2.0;
 const STUCK_AFTER: f32 = 1.5;
 const UNSTICK_FOR: f32 = 1.0;
@@ -24,6 +34,7 @@ pub struct CarView {
     /// Signed forward speed.
     pub speed: f32,
     pub top_speed: f32,
+    pub turn_rate: f32,
 }
 
 /// Per-bot driving state: current flag target and route.
@@ -35,6 +46,7 @@ pub struct BotBrain {
     unstick_for: f32,
     replan_in: f32,
     last_steer: f32,
+    prev: Option<V2>,
 }
 
 fn wrap(a: f32) -> f32 {
@@ -65,21 +77,25 @@ impl BotBrain {
             self.replan(me.pos, map, flags);
         }
         while self.waypoints.len() > 1 && self.waypoints[0].dist(me.pos) < WAYPOINT_REACHED {
-            self.waypoints.remove(0);
+            self.prev = Some(self.waypoints.remove(0));
         }
         let Some(&wp) = self.waypoints.first() else {
             return DriveInput { throttle: 0.0, steer: 0.0 };
         };
 
-        let angle = wrap(heading(wp.sub(me.pos)) - me.yaw);
+        let aim = self.aim_point(me.pos, wp);
+        let angle = wrap(heading(aim.sub(me.pos)) - me.yaw);
         let steer = (-STEER_GAIN * angle).clamp(-1.0, 1.0);
+        let entry = CORNER_SPEED_PER_TURN * me.turn_rate;
         let mut throttle = 1.0;
-        if angle.abs() > SHARP_ANGLE && me.speed > SHARP_SPEED_FRAC * me.top_speed {
-            throttle = BRAKE_THROTTLE;
+        if angle.abs() > SHARP_ANGLE {
+            let limit = if angle.abs() > TURNAROUND_ANGLE { TURNAROUND_SPEED } else { entry };
+            throttle = if me.speed > limit { BRAKE_THROTTLE } else { CRAWL_THROTTLE };
         }
         if let Some(&next) = self.waypoints.get(1) {
             let turn = wrap(heading(next.sub(wp)) - heading(wp.sub(me.pos))).abs();
-            if wp.dist(me.pos) < CORNER_LOOKAHEAD && turn > CORNER_TURN && me.speed > CORNER_SPEED {
+            let brake_dist = (me.speed * me.speed - entry * entry) / (2.0 * PLAN_DECEL) + CORNER_MARGIN;
+            if turn > CORNER_TURN && me.speed > entry && wp.dist(me.pos) < brake_dist {
                 throttle = BRAKE_THROTTLE;
             }
         }
@@ -97,8 +113,20 @@ impl BotBrain {
         DriveInput { throttle, steer }
     }
 
+    fn aim_point(&self, pos: V2, wp: V2) -> V2 {
+        let Some(a) = self.prev else { return wp };
+        let ab = wp.sub(a);
+        let len = ab.len();
+        if len < 1e-3 {
+            return wp;
+        }
+        let along = ((pos.x - a.x) * ab.x + (pos.z - a.z) * ab.z) / len;
+        if along + LOOKAHEAD >= len { wp } else { a.add(ab.scale((along.max(0.0) + LOOKAHEAD) / len)) }
+    }
+
     fn replan(&mut self, pos: V2, map: &Map, flags: &Flags) {
         self.replan_in = REPLAN_EVERY;
+        self.prev = Some(map.nearest_road_point(pos));
         self.target = (0..flags.list.len())
             .filter(|&i| flags.list[i].is_active())
             .min_by(|&a, &b| flags.list[a].pos.dist(pos).total_cmp(&flags.list[b].pos.dist(pos)));
@@ -122,7 +150,7 @@ mod tests {
             .find(|&n| {
                 let nb = m.neighbors(n);
                 let c = n % GRID;
-                c > 0 && c < GRID - 1 && n + GRID < GRID * GRID && nb.contains(&(n - 1)) && nb.contains(&(n + 1)) && nb.contains(&(n + GRID))
+                c > 0 && c < GRID - 1 && n >= GRID && n + GRID < GRID * GRID && nb.contains(&(n - GRID)) && nb.contains(&(n - 1)) && nb.contains(&(n + 1)) && nb.contains(&(n + GRID))
             })
             .unwrap()
     }
@@ -136,7 +164,7 @@ mod tests {
     }
 
     fn view(p: V2, speed: f32) -> CarView {
-        CarView { pos: p, yaw: 0.0, speed, top_speed: 45.0 }
+        CarView { pos: p, yaw: 0.0, speed, top_speed: 45.0, turn_rate: 2.0 }
     }
 
     #[test]
@@ -169,6 +197,50 @@ mod tests {
         let mut b = BotBrain::new();
         let side = flags_at(&[mid(&m, n, n - 1)]);
         assert!(b.think(view(m.node_pos(n), 0.8 * 45.0), &m, &side, DT).throttle < 0.0);
+    }
+
+    #[test]
+    fn brakes_early_for_corner_at_high_speed() {
+        let m = Map::generate(42);
+        let n = cross_node(&m);
+        let corner = m.node_pos(n + GRID);
+        let mut b = BotBrain::new();
+        b.waypoints = vec![corner, corner.add(V2::new(-40.0, 0.0))];
+        b.target = Some(0);
+        b.replan_in = 10.0;
+        let f = flags_at(&[corner.add(V2::new(-40.0, 0.0))]);
+        let me = CarView { pos: corner.add(V2::new(0.0, -40.0)), yaw: 0.0, speed: 45.0, top_speed: 50.0, turn_rate: 2.0 };
+        assert!(b.think(me, &m, &f, DT).throttle < 0.0);
+        let slow = CarView { speed: 12.0, ..me };
+        assert_eq!(b.think(slow, &m, &f, DT).throttle, 1.0);
+    }
+
+    #[test]
+    fn pulls_back_to_road_centre() {
+        let m = Map::generate(42);
+        let n = cross_node(&m);
+        let a = m.node_pos(n);
+        let end = m.node_pos(n + GRID);
+        let f = flags_at(&[end.add(V2::new(0.0, 5.0))]);
+        let mut b = BotBrain::new();
+        b.prev = Some(a);
+        b.waypoints = vec![end, end.add(V2::new(0.0, 5.0))];
+        b.target = Some(0);
+        b.replan_in = 10.0;
+        let me = CarView { pos: a.add(V2::new(-6.0, 20.0)), yaw: 0.0, speed: 20.0, top_speed: 50.0, turn_rate: 2.0 };
+        assert!(b.think(me, &m, &f, DT).steer < -0.7);
+    }
+
+    #[test]
+    fn turns_around_slowly() {
+        let m = Map::generate(42);
+        let n = cross_node(&m);
+        let behind = flags_at(&[mid(&m, n, n - GRID)]);
+        let mut b = BotBrain::new();
+        assert!(b.think(view(m.node_pos(n), 8.0), &m, &behind, DT).throttle < 0.0);
+        let mut b = BotBrain::new();
+        let crawl = b.think(view(m.node_pos(n), 3.0), &m, &behind, DT).throttle;
+        assert!(crawl > 0.0 && crawl < 1.0, "{crawl}");
     }
 
     #[test]

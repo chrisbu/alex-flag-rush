@@ -12,7 +12,8 @@ use serde::Serialize;
 pub const BOT_COUNT: usize = 5;
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 pub const MAX_SUBSTEPS: usize = 8;
-pub const EXPLODE_SPEED: f32 = 12.0;
+/// Minimum change in horizontal velocity across the impact step, so grazing a wall at speed is survivable.
+pub const EXPLODE_SPEED: f32 = 16.0;
 pub const WRECK_TIME: f32 = 2.0;
 pub const INVULN_TIME: f32 = 1.5;
 pub const SPIN_TIME: f32 = 1.0;
@@ -128,7 +129,7 @@ impl Game {
 
     fn bot_input(&mut self, car: usize, h: RigidBodyHandle) -> DriveInput {
         let b = self.physics.body(h);
-        let view = CarView { pos: self.car_pos(h), yaw: yaw_of(b), speed: forward_speed(b), top_speed: self.cars[car].handling.top_speed };
+        let view = CarView { pos: self.car_pos(h), yaw: yaw_of(b), speed: forward_speed(b), top_speed: self.cars[car].handling.top_speed, turn_rate: self.cars[car].handling.turn_rate };
         self.cars[car].brain.think(view, &self.map, &self.flags, FIXED_DT)
     }
 
@@ -204,7 +205,7 @@ impl Game {
             let b = self.physics.body_mut(h);
             let v = b.linvel();
             b.set_linvel(Vector::new(v.x * WALL_SPEED_KEEP, v.y, v.z * WALL_SPEED_KEEP), true);
-        } else if self.cars[i].pre_speed >= EXPLODE_SPEED && self.cars[i].invuln <= 0.0 {
+        } else if (self.cars[i].pre_vel - horizontal(self.physics.body(h).linvel())).length() >= EXPLODE_SPEED && self.cars[i].invuln <= 0.0 {
             let p = self.car_pos(h);
             self.physics.remove_car(h);
             self.cars[i].body = None;
@@ -410,6 +411,18 @@ mod tests {
         assert!(alive(&g, 1));
         assert!(g.map().is_on_road(pos(&g, 1).0));
         assert_eq!(g.scores()[1], 0);
+    }
+
+    #[test]
+    fn bot_fast_wall_scrape_survives() {
+        let mut g = game();
+        let b = g.map().buildings[0];
+        let start = V2::new(b.center.x - b.half.x + 3.0, b.center.z - b.half.z - 1.4);
+        g.place_car(1, start, std::f32::consts::FRAC_PI_2 - 0.15, 30.0);
+        let ev = run(&mut g, 0.5, 0);
+        assert!(!ev.iter().any(|e| matches!(e, Event::BotExploded { .. })), "{ev:?}");
+        let (p, _) = pos(&g, 1);
+        assert!(p.x > start.x + 5.0, "never moved along the wall");
     }
 
     #[test]
