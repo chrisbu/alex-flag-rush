@@ -5,10 +5,10 @@ import { toon } from "./toon";
 
 export const PASTELS = [0xffc8dd, 0xbde0fe, 0xcaffbf, 0xfdffb6, 0xffd6a5, 0xd0bfff, 0xa0e7e5, 0xffadad];
 const WALL_COLOR = 0xb5654a;
-const ROAD_COLOR = 0x4a4e57;
-const GRASS_COLOR = 0x7cc35a;
+export const ROAD_COLOR = 0x4a4e57;
+export const GRASS_COLOR = 0x7cc35a;
 const KERB_COLOR = 0xe8e8e8;
-const OUTLINE_COLOR = 0x111111;
+export const OUTLINE_COLOR = 0x111111;
 /** Matches the sim's TREE_RADIUS so the trunk is exactly what you hit. */
 export const TRUNK_RADIUS = 0.6;
 const CROWN_BASE = 2.6;
@@ -46,7 +46,7 @@ export function buildingStyle(index: number, height: number): Style {
 }
 
 /** Repeating window texture; corners stay white so roofs and walls can sample plain colour. */
-function windowTexture(): THREE.CanvasTexture {
+export function windowTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = c.height = 64;
   const g = c.getContext("2d")!;
@@ -120,6 +120,30 @@ export function treeCrowns(seed: number): { dx: number; dz: number; y: number; s
   });
 }
 
+/**
+ * Appends the styled body pieces and outline shells of building `n` (footprint w × d, height h,
+ * centred at cx, cz) and returns the size of its top floor.
+ */
+export function buildingParts(n: number, cx: number, cz: number, w: number, d: number, h: number, bodies: THREE.BufferGeometry[], shells: THREE.BufferGeometry[]) {
+  const st = buildingStyle(n, h);
+  let topW = w, topD = d;
+  if (st.stepBack) {
+    const lh = st.stepBack.lowerHeight;
+    topW = w * st.stepBack.upperScale;
+    topD = d * st.stepBack.upperScale;
+    bodies.push(piece(cx, lh / 2, cz, w, lh, d, st.color, true));
+    bodies.push(piece(cx, lh + CAP / 2, cz, w, CAP, d, new THREE.Color(st.color).multiplyScalar(0.8).getHex(), false));
+    shells.push(shell(cx, lh / 2, cz, w, lh, d));
+    bodies.push(piece(cx, (lh + h) / 2, cz, topW, h - lh, topD, st.color, true));
+    shells.push(shell(cx, (lh + h) / 2, cz, topW, h - lh, topD));
+  } else {
+    bodies.push(piece(cx, h / 2, cz, w, h, d, st.color, true));
+    shells.push(shell(cx, h / 2, cz, w, h, d));
+  }
+  bodies.push(piece(cx, h + CAP / 2, cz, topW + 0.4, CAP, topD + 0.4, new THREE.Color(st.color).multiplyScalar(0.8).getHex(), false));
+  return { topW, topD };
+}
+
 /** Builds ground, roads with markings and kerbs, buildings, roof props and trees. */
 export function buildCity(scene: THREE.Scene, game: GameHandle): { dispose(): void } {
   const group = new THREE.Group();
@@ -185,21 +209,7 @@ export function buildCity(scene: THREE.Scene, game: GameHandle): { dispose(): vo
       continue;
     }
     const st = buildingStyle(n, h);
-    let topW = w, topD = d;
-    if (st.stepBack) {
-      const lh = st.stepBack.lowerHeight;
-      topW = w * st.stepBack.upperScale;
-      topD = d * st.stepBack.upperScale;
-      bodies.push(piece(cx, lh / 2, cz, w, lh, d, st.color, true));
-      bodies.push(piece(cx, lh + CAP / 2, cz, w, CAP, d, new THREE.Color(st.color).multiplyScalar(0.8).getHex(), false));
-      shells.push(shell(cx, lh / 2, cz, w, lh, d));
-      bodies.push(piece(cx, (lh + h) / 2, cz, topW, h - lh, topD, st.color, true));
-      shells.push(shell(cx, (lh + h) / 2, cz, topW, h - lh, topD));
-    } else {
-      bodies.push(piece(cx, h / 2, cz, w, h, d, st.color, true));
-      shells.push(shell(cx, h / 2, cz, w, h, d));
-    }
-    bodies.push(piece(cx, h + CAP / 2, cz, topW + 0.4, CAP, topD + 0.4, new THREE.Color(st.color).multiplyScalar(0.8).getHex(), false));
+    const { topW, topD } = buildingParts(n, cx, cz, w, d, h, bodies, shells);
     const r = rng(n * 7 + 3);
     st.props.forEach((p) => {
       const x = cx + (r() - 0.5) * topW * 0.6, z = cz + (r() - 0.5) * topD * 0.6;
