@@ -1,4 +1,6 @@
 pub mod map;
+pub mod physics;
+pub mod car;
 pub mod flags;
 pub mod rng;
 pub mod rules;
