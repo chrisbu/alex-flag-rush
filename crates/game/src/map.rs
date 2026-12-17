@@ -9,6 +9,12 @@ const JITTER: f32 = 6.0;
 const ROAD_WIDTH: f32 = 14.0;
 const INSET: f32 = 3.0;
 const REMOVE_CHANCE: f32 = 0.14;
+pub const TREE_RADIUS: f32 = 0.6;
+pub const TREE_SPACING: f32 = 9.0;
+const TREE_VERGE_OFFSET: f32 = 1.5;
+const TREE_STEP: f32 = 10.0;
+const TREE_JUNCTION_CLEAR: f32 = 4.0;
+const TREE_CHANCE: f32 = 0.25;
 
 pub type NodeId = usize;
 
@@ -66,6 +72,7 @@ pub struct Map {
     pub edges: Vec<(NodeId, NodeId)>,
     pub buildings: Vec<Building>,
     pub walls: Vec<Building>,
+    pub trees: Vec<V2>,
     pub road_width: f32,
 }
 
@@ -204,7 +211,46 @@ impl Map {
             wall(V2::new(0.0, maxz + 1.0), V2::new(span_x, 1.0)),
         ];
 
-        Map { xs, zs, edges, buildings, walls, road_width: rw }
+        let mut map = Map { xs, zs, edges, buildings, walls, trees: Vec::new(), road_width: rw };
+        map.trees = map.place_trees(&mut Rng::new(seed as u64 ^ 0x7EE5));
+        map
+    }
+
+    fn place_trees(&self, rng: &mut Rng) -> Vec<V2> {
+        let offset = self.road_width / 2.0 + TREE_VERGE_OFFSET;
+        let clear = self.road_width / 2.0 + TREE_JUNCTION_CLEAR;
+        let blocked = |p: V2| {
+            self.buildings.iter().chain(self.walls.iter()).any(|b| {
+                (p.x - b.center.x).abs() < b.half.x + TREE_RADIUS && (p.z - b.center.z).abs() < b.half.z + TREE_RADIUS
+            })
+        };
+        let mut trees: Vec<V2> = Vec::new();
+        for &(a, b) in &self.edges {
+            let (pa, pb) = (self.node_pos(a), self.node_pos(b));
+            let len = pa.dist(pb);
+            let dir = pb.sub(pa).scale(1.0 / len);
+            let side = V2::new(-dir.z, dir.x);
+            for sign in [-1.0, 1.0] {
+                let mut d = clear;
+                while d <= len - clear {
+                    let p = pa.add(dir.scale(d)).add(side.scale(sign * offset));
+                    d += TREE_STEP;
+                    if rng.f32() >= TREE_CHANCE || blocked(p) {
+                        continue;
+                    }
+                    if self.edge_dist(self.nearest_edge(p), p) < self.road_width / 2.0 + TREE_RADIUS {
+                        continue;
+                    }
+                    if (0..GRID * GRID).any(|n| self.node_pos(n).dist(p) <= clear) {
+                        continue;
+                    }
+                    if trees.iter().all(|t| t.dist(p) >= TREE_SPACING) {
+                        trees.push(p);
+                    }
+                }
+            }
+        }
+        trees
     }
 
     /// World position of an intersection.
@@ -400,6 +446,46 @@ mod tests {
                 assert!(has_edge(&m, w[0], w[1]), "{w:?} not an edge");
             }
         }
+    }
+
+    #[test]
+    fn trees_deterministic() {
+        let a = Map::generate(42);
+        assert!(!a.trees.is_empty());
+        assert_eq!(a.trees, Map::generate(42).trees);
+    }
+
+    #[test]
+    fn trees_off_road_and_out_of_buildings() {
+        for seed in 0..50 {
+            let m = Map::generate(seed);
+            for &t in &m.trees {
+                assert!(m.edge_dist(m.nearest_edge(t), t) >= m.road_width / 2.0 + TREE_RADIUS, "seed {seed} tree {t:?} on road");
+                for b in m.buildings.iter().chain(m.walls.iter()) {
+                    let grown = Building { center: b.center, half: V2::new(b.half.x + TREE_RADIUS, b.half.z + TREE_RADIUS), height: b.height };
+                    assert!(!inside(&grown, t), "seed {seed} tree {t:?} in {b:?}");
+                }
+                for n in 0..GRID * GRID {
+                    assert!(m.node_pos(n).dist(t) > m.road_width / 2.0 + 4.0, "seed {seed} tree {t:?} at junction");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn trees_spaced() {
+        let m = Map::generate(42);
+        for i in 0..m.trees.len() {
+            for j in i + 1..m.trees.len() {
+                assert!(m.trees[i].dist(m.trees[j]) >= TREE_SPACING);
+            }
+        }
+    }
+
+    #[test]
+    fn tree_count_reasonable() {
+        let n = Map::generate(42).trees.len();
+        assert!((20..=200).contains(&n), "{n}");
     }
 
     #[test]

@@ -64,6 +64,11 @@ impl GameHandle {
             .collect()
     }
 
+    /// 2 floats per tree: x, z.
+    pub fn trees(&self) -> Vec<f32> {
+        self.0.map().trees.iter().flat_map(|t| [t.x, t.z]).collect()
+    }
+
     /// Road surface width in metres.
     pub fn road_width(&self) -> f32 {
         self.0.map().road_width

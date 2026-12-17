@@ -193,6 +193,29 @@ mod tests {
     }
 
     #[test]
+    fn tree_contact_reported() {
+        let m = Map::generate(42);
+        let tree = m.trees[0];
+        let start = m.nearest_road_point(tree);
+        let d = tree.sub(start);
+        let mut p = Physics::new(&m);
+        let car = p.add_car(0, start, d.x.atan2(d.z));
+        let hd = h(5, 5, 5);
+        run(&mut p, car, &hd, NONE, 0.2);
+        set_forward(&mut p, car, 20.0);
+        let mut hit = false;
+        for _ in 0..90 {
+            drive(p.body_mut(car), &hd, DriveInput { throttle: 1.0, steer: 0.0 }, DT);
+            for c in p.step(DT) {
+                hit |= matches!((c.a, c.b), (Tag::Car(0), Tag::Building) | (Tag::Building, Tag::Car(0)));
+            }
+            let t = p.body(car).translation();
+            assert!(V2::new(t.x, t.z).dist(tree) > 0.6, "passed through tree");
+        }
+        assert!(hit);
+    }
+
+    #[test]
     fn building_contact_reported() {
         let m = Map::generate(42);
         let b = m.buildings[0];

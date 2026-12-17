@@ -1,4 +1,4 @@
-use crate::map::{Building, Map, V2};
+use crate::map::{Building, Map, TREE_RADIUS, V2};
 use rapier3d::prelude::*;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -6,6 +6,7 @@ const GRAVITY: f32 = -20.0;
 const CAR_HALF: Vector = Vector::new(1.0, 0.5, 2.0);
 const CAR_DENSITY: f32 = 150.0;
 const SPAWN_Y: f32 = 0.6;
+const TREE_HALF_HEIGHT: f32 = 2.0;
 
 /// What a collider belongs to, stored in its `user_data`.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -78,6 +79,15 @@ impl Physics {
         );
         for b in map.buildings.iter().chain(map.walls.iter()) {
             colliders.insert(solid(b));
+        }
+        for t in &map.trees {
+            colliders.insert(
+                ColliderBuilder::cylinder(TREE_HALF_HEIGHT, TREE_RADIUS)
+                    .translation(Vector::new(t.x, TREE_HALF_HEIGHT, t.z))
+                    .restitution(0.4)
+                    .user_data(Tag::Building.encode())
+                    .build(),
+            );
         }
         let (tx, rx) = channel();
         let (ftx, _) = channel();
