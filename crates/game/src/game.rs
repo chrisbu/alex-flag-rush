@@ -517,6 +517,23 @@ mod tests {
     }
 
     #[test]
+    fn cars_stay_inside_walls() {
+        for seed in 0..6u32 {
+            let mut g = Game::new(seed, Stats::new(10, 1, 4).unwrap());
+            let lim = g.map().xs[GRID - 1] + g.map().road_width / 2.0 + 0.5;
+            let mut rng = crate::rng::Rng::new(seed as u64);
+            for t in 0..(30.0 / FIXED_DT) as usize {
+                let bits = if t % 90 < 60 { 1 } else { 1 | if rng.f32() < 0.5 { 4 } else { 8 } };
+                g.step(FIXED_DT, bits);
+                for c in 0..6 {
+                    let (p, _) = pos(&g, c);
+                    assert!(p.x.abs() <= lim && p.z.abs() <= lim, "seed {seed} car {c} escaped to {p:?} at tick {t}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn events_serialize_with_type_tag() {
         let s = serde_json::to_string(&Event::CarHit { car: 2 }).unwrap();
         assert_eq!(s, r#"{"type":"CarHit","car":2}"#);
