@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import init, { version } from "./wasm/game.js";
+import init from "./wasm/game.js";
 
 await init();
 
@@ -13,7 +13,7 @@ const cube = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshNormalMateria
 scene.add(cube);
 
 const label = document.createElement("div");
-label.textContent = version();
+label.textContent = "flag-rush";
 label.style.cssText = "position:fixed;left:8px;bottom:8px;color:#fff;font-family:sans-serif";
 document.body.appendChild(label);
 
