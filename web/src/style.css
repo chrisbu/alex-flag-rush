@@ -2,7 +2,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9fd8ff; fon
 canvas { display: block; }
 button { font: inherit; cursor: pointer; }
 
-.screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(circle at 50% 30%, #ffcf3fdd, #ff5d3bdd 60%, #6a1b9add); color: #fff; text-shadow: 0 3px 0 #0005; }
+.screen { z-index: 2; position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(circle at 50% 30%, #ffcf3fdd, #ff5d3bdd 60%, #6a1b9add); color: #fff; text-shadow: 0 3px 0 #0005; }
 .screen h1 { font-size: 88px; margin: 0; letter-spacing: 4px; font-style: italic; transform: rotate(-3deg); }
 .screen .tag, .screen .hint { margin: 0; opacity: 0.9; }
 .stats { background: #0003; padding: 16px 24px; border-radius: 16px; display: grid; gap: 10px; }
@@ -17,7 +17,7 @@ button { font: inherit; cursor: pointer; }
 .final li { display: flex; justify-content: space-between; padding: 4px 12px; }
 .final li.win { background: #ffd60a55; border-radius: 8px; }
 
-.hud { position: fixed; inset: 0; pointer-events: none; color: #fff; text-shadow: 0 2px 0 #0008; font-weight: bold; }
+.hud { z-index: 1; position: fixed; inset: 0; pointer-events: none; color: #fff; text-shadow: 0 2px 0 #0008; font-weight: bold; }
 .timer { position: absolute; top: 14px; left: 20px; font-size: 48px; }
 .timer.low { color: #ff5d5d; }
 .board { position: absolute; top: 14px; right: 20px; list-style: none; margin: 0; padding: 8px 12px; background: #0004; border-radius: 12px; min-width: 150px; }
@@ -27,3 +27,5 @@ button { font: inherit; cursor: pointer; }
 .arrow { display: flex; flex-direction: column; align-items: center; background: #0004; border-radius: 12px; padding: 6px 10px; min-width: 58px; }
 .arrow i { font-style: normal; font-size: 30px; color: #ffd60a; display: inline-block; }
 .arrow span { font-size: 14px; }
+
+.speedlines { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }

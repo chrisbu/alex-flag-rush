@@ -9,6 +9,7 @@ import { createFx } from "./fx";
 import { showEnd, showStart, type StatValues } from "./menu";
 import { loadCarModels } from "./cars";
 import { createSkids } from "./skids";
+import { createSpeedLines, speedLineIntensity } from "./speedlines";
 
 type SimEvent =
   | { type: "FlagCollected"; flag: number; car: number }
@@ -44,6 +45,7 @@ type Match = {
   hud: ReturnType<typeof createHud>;
   fx: ReturnType<typeof createFx>;
   skids: ReturnType<typeof createSkids>;
+  lines: ReturnType<typeof createSpeedLines>;
   topSpeed: number;
   running: boolean;
 };
@@ -62,8 +64,9 @@ function start(seed: number, stats: StatValues) {
     world,
     chase: createChaseCam(camera),
     hud: createHud(NAMES),
-    fx: createFx(scene, world.cars.map((c) => c.root)),
+    fx: createFx(scene, world.cars, models, game.body_kinds()),
     skids: createSkids(scene, world.cars),
+    lines: createSpeedLines(),
     topSpeed: game.top_speeds()[0],
     running: true,
   };
@@ -87,9 +90,12 @@ renderer.setAnimationLoop((now) => {
     for (const e of JSON.parse(m.game.drain_events()) as SimEvent[]) {
       if (e.type === "FlagCollected") {
         m.world.flags.pickup(m.world.cars[e.car].root, CAR_COLORS[e.car]);
-      } else if (e.type === "BotExploded") m.fx.explode(e.x, e.z);
+      } else if (e.type === "BotExploded") m.fx.explode(e.x, e.z, e.car);
       else if (e.type === "CarHit") m.fx.spin(e.car);
-      else if (e.type === "BotRespawned") m.world.blink(e.car, now / 1000);
+      else if (e.type === "BotRespawned") {
+        m.fx.respawned(e.car);
+        m.world.blink(e.car, now / 1000);
+      }
       else if (e.type === "GameOver") finish(m, e.winners);
     }
   }
@@ -97,6 +103,7 @@ renderer.setAnimationLoop((now) => {
   m.fx.update(dt);
   const tr = m.game.transforms();
   m.skids.update(tr, now / 1000, dt);
+  m.lines.update(m.running ? speedLineIntensity(tr[7], m.topSpeed) : 0);
   m.chase.update(tr[0], tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], m.topSpeed, dt);
   if (m.running) {
     camera.getWorldDirection(dir);
