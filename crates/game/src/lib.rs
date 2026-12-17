@@ -1,5 +1,7 @@
 pub mod map;
+pub mod flags;
 pub mod rng;
+pub mod rules;
 pub mod stats;
 
 use wasm_bindgen::prelude::*;
