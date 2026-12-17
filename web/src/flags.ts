@@ -44,7 +44,7 @@ function glyph(text: string, size: number): THREE.CanvasTexture {
   return t;
 }
 
-type Particle = { sprite: THREE.Sprite; vel: THREE.Vector3; age: number; life: number };
+type Particle = { sprite: THREE.Sprite; vel: THREE.Vector3; age: number; life: number; anchor: THREE.Object3D; offset: THREE.Vector3 };
 
 /** Chequered waving flags with beams, plus sparkle and "+1" pickup effects. */
 export function createFlags(scene: THREE.Scene, count: number) {
@@ -107,7 +107,8 @@ export function createFlags(scene: THREE.Scene, count: number) {
         continue;
       }
       p.vel.y -= gravity * dt;
-      p.sprite.position.addScaledVector(p.vel, dt);
+      p.offset.addScaledVector(p.vel, dt);
+      p.sprite.position.copy(p.anchor.position).add(p.offset);
       (p.sprite.material as THREE.SpriteMaterial).opacity = 1 - p.age / p.life;
       p.sprite.scale.multiplyScalar(1 + grow * dt);
     }
@@ -135,25 +136,25 @@ export function createFlags(scene: THREE.Scene, count: number) {
       tick(stars, freeStars, dt, 6, 0);
       tick(pluses, freePlus, dt, 0, 0.4);
     },
-    /** Sparkle burst and a "+1" tinted `color` at (x, z). */
-    pickup(x: number, z: number, color: number) {
+    /** Sparkle burst and a "+1" tinted `color` that travel with the collecting car. */
+    pickup(anchor: THREE.Object3D, color: number) {
       for (let i = 0; i < STARS_PER_PICKUP; i++) {
         const s = freeStars.pop();
         if (!s) break;
         const a = (i / STARS_PER_PICKUP) * Math.PI * 2;
-        s.position.set(x, 2.5, z);
-        s.scale.setScalar(1.2);
+        s.position.copy(anchor.position);
+        s.scale.setScalar(0.8);
         (s.material as THREE.SpriteMaterial).color.setHex(i % 2 ? 0xffe14d : color);
         s.visible = true;
-        stars.push({ sprite: s, vel: new THREE.Vector3(Math.cos(a) * 7, 4 + (i % 3) * 2, Math.sin(a) * 7), age: 0, life: STAR_LIFE });
+        stars.push({ sprite: s, vel: new THREE.Vector3(Math.cos(a) * 5, 4 + (i % 3) * 2, Math.sin(a) * 5), age: 0, life: STAR_LIFE, anchor, offset: new THREE.Vector3(0, 1.5, 0) });
       }
       const p = freePlus.pop();
       if (!p) return;
-      p.position.set(x, 4, z);
-      p.scale.setScalar(4);
+      p.position.copy(anchor.position);
+      p.scale.setScalar(2.5);
       (p.material as THREE.SpriteMaterial).color.setHex(color);
       p.visible = true;
-      pluses.push({ sprite: p, vel: new THREE.Vector3(0, 3, 0), age: 0, life: PLUS_LIFE });
+      pluses.push({ sprite: p, vel: new THREE.Vector3(0, 3, 0), age: 0, life: PLUS_LIFE, anchor, offset: new THREE.Vector3(0, 3, 0) });
     },
     dispose() {
       scene.remove(group);

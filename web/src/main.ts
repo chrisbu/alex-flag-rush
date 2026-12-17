@@ -2,12 +2,13 @@ import * as THREE from "three";
 import "./style.css";
 import init, { GameHandle } from "./wasm/game.js";
 import { createInput } from "./input";
-import { CAR_COLORS, CAR_STRIDE, createWorld } from "./render";
+import { CAR_COLORS, createWorld } from "./render";
 import { createChaseCam } from "./camera";
 import { createHud } from "./hud";
 import { createFx } from "./fx";
 import { showEnd, showStart, type StatValues } from "./menu";
 import { loadCarModels } from "./cars";
+import { createSkids } from "./skids";
 
 type SimEvent =
   | { type: "FlagCollected"; flag: number; car: number }
@@ -42,6 +43,7 @@ type Match = {
   chase: ReturnType<typeof createChaseCam>;
   hud: ReturnType<typeof createHud>;
   fx: ReturnType<typeof createFx>;
+  skids: ReturnType<typeof createSkids>;
   topSpeed: number;
   running: boolean;
 };
@@ -61,6 +63,7 @@ function start(seed: number, stats: StatValues) {
     chase: createChaseCam(camera),
     hud: createHud(NAMES),
     fx: createFx(scene, world.cars.map((c) => c.root)),
+    skids: createSkids(scene, world.cars),
     topSpeed: game.top_speeds()[0],
     running: true,
   };
@@ -83,8 +86,7 @@ renderer.setAnimationLoop((now) => {
     m.game.step(dt, input.bits());
     for (const e of JSON.parse(m.game.drain_events()) as SimEvent[]) {
       if (e.type === "FlagCollected") {
-        const tr = m.game.transforms();
-        m.world.flags.pickup(tr[e.car * CAR_STRIDE], tr[e.car * CAR_STRIDE + 2], CAR_COLORS[e.car]);
+        m.world.flags.pickup(m.world.cars[e.car].root, CAR_COLORS[e.car]);
       } else if (e.type === "BotExploded") m.fx.explode(e.x, e.z);
       else if (e.type === "CarHit") m.fx.spin(e.car);
       else if (e.type === "BotRespawned") m.world.blink(e.car, now / 1000);
@@ -94,6 +96,7 @@ renderer.setAnimationLoop((now) => {
   m.world.update(m.game, now / 1000, dt);
   m.fx.update(dt);
   const tr = m.game.transforms();
+  m.skids.update(tr, now / 1000, dt);
   m.chase.update(tr[0], tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], m.topSpeed, dt);
   if (m.running) {
     camera.getWorldDirection(dir);
