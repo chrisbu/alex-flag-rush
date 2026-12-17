@@ -1,4 +1,5 @@
-use crate::car::{DriveInput, decode_input, drive, forward_speed};
+use crate::bot::{BotBrain, CarView};
+use crate::car::{DriveInput, decode_input, drive, forward_speed, yaw_of};
 use crate::flags::{Flags, spread_point};
 use crate::map::{GRID, Map, V2};
 use crate::physics::{Contact, Physics, Tag};
@@ -42,6 +43,7 @@ struct Car {
     pose: [f32; 7],
     pre_speed: f32,
     pre_vel: Vector,
+    brain: BotBrain,
 }
 
 /// A whole match: world, cars, flags, clock.
@@ -98,6 +100,7 @@ impl Game {
                 pose: [0.0; 7],
                 pre_speed: 0.0,
                 pre_vel: Vector::ZERO,
+                brain: BotBrain::new(),
             };
             car.pose = pose_of(physics.body(body));
             cars.push(car);
@@ -123,8 +126,10 @@ impl Game {
         }
     }
 
-    fn bot_input(&mut self, _car: usize) -> DriveInput {
-        DriveInput { throttle: 0.0, steer: 0.0 }
+    fn bot_input(&mut self, car: usize, h: RigidBodyHandle) -> DriveInput {
+        let b = self.physics.body(h);
+        let view = CarView { pos: self.car_pos(h), yaw: yaw_of(b), speed: forward_speed(b), top_speed: self.cars[car].handling.top_speed };
+        self.cars[car].brain.think(view, &self.map, &self.flags, FIXED_DT)
     }
 
     fn tick(&mut self, input_bits: u32) {
@@ -139,7 +144,7 @@ impl Game {
                 } else if self.bots_frozen {
                     DriveInput { throttle: 0.0, steer: 0.0 }
                 } else {
-                    self.bot_input(i)
+                    self.bot_input(i, h)
                 };
                 let hd = self.cars[i].handling;
                 drive(self.physics.body_mut(h), &hd, input, dt);
@@ -235,6 +240,7 @@ impl Game {
         car.body = Some(h);
         car.invuln = INVULN_TIME;
         car.wreck = 0.0;
+        car.brain = BotBrain::new();
         car.pose = pose_of(self.physics.body(h));
         self.events.push(Event::BotRespawned { car: i });
     }
@@ -497,6 +503,17 @@ mod tests {
         assert!(g.map().is_on_road(p));
         assert!(y > -1.0);
         assert!(g.car_transforms()[7].abs() < 0.5);
+    }
+
+    #[test]
+    fn bots_score_in_real_match() {
+        let mut g = Game::new(42, Stats::new(5, 5, 5).unwrap());
+        for _ in 0..(60.0 / FIXED_DT) as usize {
+            g.step(FIXED_DT, 0);
+        }
+        let s = &g.scores()[1..];
+        assert!(s.iter().sum::<u32>() >= 3, "{s:?}");
+        assert!(s.iter().any(|&x| x >= 1));
     }
 
     #[test]
