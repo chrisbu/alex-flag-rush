@@ -5,7 +5,7 @@ let gradient: THREE.DataTexture | null = null;
 /** Shared three-step toon ramp. */
 export function gradientMap(): THREE.DataTexture {
   if (!gradient) {
-    gradient = new THREE.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, THREE.RedFormat);
+    gradient = new THREE.DataTexture(new Uint8Array([140, 205, 255]), 3, 1, THREE.RedFormat);
     gradient.minFilter = gradient.magFilter = THREE.NearestFilter;
     gradient.needsUpdate = true;
   }

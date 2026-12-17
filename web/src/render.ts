@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GameHandle } from "./wasm/game.js";
 import { makeCarRig, updateCarRig, type BodyKind, type CarModels, type CarRig } from "./cars";
-import { toon } from "./toon";
+import { buildCity } from "./city";
 
 /** Floats per car in `GameHandle.transforms()`; matches the sim's CAR_STRIDE. */
 export const CAR_STRIDE = 12;
@@ -20,11 +20,6 @@ export const CAR_COLORS = [0xff2d2d, 0x00b3ff, 0x39e600, 0xff2e88, 0xff8a00, 0xa
 const SKY_TOP = 0x3d8bff;
 const SKY_HORIZON = 0xbfe6ff;
 const SHADOW_RANGE = 60;
-
-function pastel(i: number): THREE.Color {
-  const h = ((i * 2654435761) >>> 0) / 4294967296;
-  return new THREE.Color().setHSL(h, 0.55, 0.72);
-}
 
 /** Large inside-out sphere with a vertical gradient. */
 function makeSky(): THREE.Mesh {
@@ -72,36 +67,7 @@ export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarMod
   sun.shadow.bias = -0.0005;
   scene.add(sun, sun.target);
 
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), toon(0x7cc35a));
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.1;
-  ground.receiveShadow = true;
-  scene.add(ground);
-
-  const rw = game.road_width();
-  const roadMat = toon(0x4a4e57);
-  const roads = game.roads();
-  for (let i = 0; i < roads.length; i += 4) {
-    const [x0, z0, x1, z1] = roads.subarray(i, i + 4);
-    const len = Math.hypot(x1 - x0, z1 - z0) + rw;
-    const horiz = z0 === z1;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(horiz ? len : rw, 0.04, horiz ? rw : len), roadMat);
-    m.position.set((x0 + x1) / 2, 0.02, (z0 + z1) / 2);
-    m.receiveShadow = true;
-    scene.add(m);
-  }
-
-  const boxes = game.buildings();
-  const box = new THREE.BoxGeometry(1, 1, 1);
-  for (let i = 0, n = 0; i < boxes.length; i += 5, n++) {
-    const [cx, cz, hx, hz, h] = boxes.subarray(i, i + 5);
-    const isWall = h <= 6;
-    const m = new THREE.Mesh(box, toon(isWall ? 0x8d6e63 : pastel(n)));
-    m.scale.set(hx * 2, h, hz * 2);
-    m.position.set(cx, h / 2, cz);
-    m.castShadow = m.receiveShadow = true;
-    scene.add(m);
-  }
+  const city = buildCity(scene, game);
 
   const kinds = game.body_kinds();
   const cars: CarRig[] = Array.from(kinds, (k, i) => {
@@ -119,6 +85,7 @@ export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarMod
 
   return {
     cars,
+    city,
     blink(car: number, now: number) {
       blinkUntil[car] = now + INVULN_TIME;
     },
