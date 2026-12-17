@@ -1,5 +1,6 @@
 pub mod bot;
 pub mod car;
+pub mod collide;
 pub mod flags;
 pub mod game;
 pub mod map;

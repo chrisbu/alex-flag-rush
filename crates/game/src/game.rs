@@ -1,29 +1,20 @@
 use crate::bot::{BotBrain, CarView};
 use crate::car::{DriveInput, decode_input, drive, forward_speed, yaw_of};
+pub use crate::collide::{CAR_STRIDE, EXPLODE_SPEED, INVULN_TIME, SPIN_TIME, SPIN_YAW_RATE, WALL_SPEED_KEEP, WRECK_TIME};
+use crate::collide::{Car, before_step, car_pos, car_transforms, handle_contact, place_body, pose_of};
 use crate::flags::{Flags, spread_point};
 use crate::map::{GRID, Map, V2};
-use crate::physics::{Contact, Physics, Tag};
+use crate::physics::Physics;
 use crate::rng::Rng;
 use crate::rules::Match;
-use crate::stats::{Handling, Stats};
+use crate::stats::Stats;
 use rapier3d::prelude::*;
 use serde::Serialize;
 
 pub const BOT_COUNT: usize = 5;
-/// Floats per car in `car_transforms`.
-pub const CAR_STRIDE: usize = 12;
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 pub const MAX_SUBSTEPS: usize = 8;
-/// Minimum change in horizontal velocity across the impact step, so grazing a wall at speed is survivable.
-pub const EXPLODE_SPEED: f32 = 16.0;
-pub const WRECK_TIME: f32 = 2.0;
-pub const INVULN_TIME: f32 = 1.5;
-pub const SPIN_TIME: f32 = 1.0;
-pub const SPIN_YAW_RATE: f32 = 9.0;
-pub const WALL_SPEED_KEEP: f32 = 0.6;
 pub const FALL_Y: f32 = -5.0;
-const RAM_TRANSFER: f32 = 0.6;
-const REST_Y: f32 = 0.5;
 
 /// Things the renderer reacts to.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -38,20 +29,6 @@ pub enum Event {
     GameOver { winners: Vec<usize> },
 }
 
-struct Car {
-    body: Option<RigidBodyHandle>,
-    stats: Stats,
-    handling: Handling,
-    wreck: f32,
-    invuln: f32,
-    spin: f32,
-    pose: [f32; 7],
-    pre_speed: f32,
-    pre_vel: Vector,
-    brain: BotBrain,
-    applied: DriveInput,
-}
-
 /// A whole match: world, cars, flags, clock.
 pub struct Game {
     map: Map,
@@ -59,7 +36,7 @@ pub struct Game {
     rng: Rng,
     flags: Flags,
     rules: Match,
-    cars: Vec<Car>,
+    cars: Vec<Car<BotBrain>>,
     events: Vec<Event>,
     acc: f32,
     bots_frozen: bool,
@@ -69,10 +46,6 @@ fn road_yaw(map: &Map, p: V2) -> f32 {
     let (a, b) = map.edges[map.nearest_edge(p)];
     let d = map.node_pos(b).sub(map.node_pos(a));
     d.x.atan2(d.z)
-}
-
-fn horizontal(v: Vector) -> Vector {
-    Vector::new(v.x, 0.0, v.z)
 }
 
 impl Game {
@@ -96,20 +69,7 @@ impl Game {
             let pos = map.node_pos(n);
             let yaw = d.x.atan2(d.z);
             let body = physics.add_car(i, pos, yaw);
-            let mut car = Car {
-                body: Some(body),
-                stats,
-                handling: stats.handling(),
-                wreck: 0.0,
-                invuln: 0.0,
-                spin: 0.0,
-                pose: [0.0; 7],
-                pre_speed: 0.0,
-                pre_vel: Vector::ZERO,
-                brain: BotBrain::new(),
-                applied: DriveInput { throttle: 0.0, steer: 0.0 },
-            };
-            car.pose = pose_of(physics.body(body));
+            let car = Car::new(body, stats, BotBrain::new(), &physics);
             cars.push(car);
         }
         let n = cars.len();
@@ -158,15 +118,12 @@ impl Game {
                 drive(self.physics.body_mut(h), &hd, input, dt);
                 self.cars[i].applied = input;
             }
-            let v = horizontal(self.physics.body(h).linvel());
-            self.cars[i].pre_vel = v;
-            self.cars[i].pre_speed = v.length();
-            self.cars[i].invuln = (self.cars[i].invuln - dt).max(0.0);
+            before_step(&mut self.cars[i], &self.physics, dt);
         }
 
         let contacts = self.physics.step(dt);
         for c in contacts {
-            self.handle_contact(c);
+            handle_contact(c, &mut self.cars, &mut self.physics, &mut self.rng, &mut self.events);
         }
 
         let positions: Vec<Option<V2>> = self.cars.iter().map(|c| c.body.map(|h| self.car_pos(h))).collect();
@@ -199,51 +156,6 @@ impl Game {
         }
     }
 
-    fn handle_contact(&mut self, c: Contact) {
-        match (c.a, c.b) {
-            (Tag::Car(i), Tag::Building) | (Tag::Building, Tag::Car(i)) => self.hit_building(i),
-            (Tag::Car(0), Tag::Car(j)) | (Tag::Car(j), Tag::Car(0)) => self.player_contact(j),
-            _ => {}
-        }
-    }
-
-    fn hit_building(&mut self, i: usize) {
-        let Some(h) = self.cars[i].body else { return };
-        if i == 0 {
-            let b = self.physics.body_mut(h);
-            let v = b.linvel();
-            let kept = Vector::new(v.x * WALL_SPEED_KEEP, 0.0, v.z * WALL_SPEED_KEEP);
-            b.set_linvel(Vector::new(kept.x, v.y, kept.z), true);
-            self.events.push(Event::PlayerBump { impact: (self.cars[0].pre_vel - kept).length() });
-        } else if (self.cars[i].pre_vel - horizontal(self.physics.body(h).linvel())).length() >= EXPLODE_SPEED && self.cars[i].invuln <= 0.0 {
-            let p = self.car_pos(h);
-            self.physics.remove_car(h);
-            self.cars[i].body = None;
-            self.cars[i].wreck = WRECK_TIME;
-            self.cars[i].spin = 0.0;
-            self.events.push(Event::BotExploded { car: i, x: p.x, z: p.z });
-        }
-    }
-
-    fn player_contact(&mut self, bot: usize) {
-        let (Some(ph), Some(bh)) = (self.cars[0].body, self.cars[bot].body) else { return };
-        self.events.push(Event::PlayerBump { impact: (self.cars[0].pre_vel - self.cars[bot].pre_vel).length() });
-        let to_bot = horizontal(self.physics.body(bh).translation() - self.physics.body(ph).translation()).normalize_or_zero();
-        let player_closing = self.cars[0].pre_vel.dot(to_bot);
-        let bot_closing = -self.cars[bot].pre_vel.dot(to_bot);
-        if player_closing <= bot_closing || player_closing <= 0.0 {
-            return;
-        }
-        let push = self.cars[0].pre_vel.normalize_or_zero() * RAM_TRANSFER * self.cars[0].pre_speed;
-        let sign = if self.rng.f32() < 0.5 { -1.0 } else { 1.0 };
-        let b = self.physics.body_mut(bh);
-        let v = b.linvel();
-        b.set_linvel(v + push, true);
-        b.set_angvel(Vector::new(0.0, sign * SPIN_YAW_RATE, 0.0), true);
-        self.cars[bot].spin = SPIN_TIME;
-        self.events.push(Event::CarHit { car: bot });
-    }
-
     fn respawn(&mut self, i: usize) {
         let others: Vec<V2> = self.cars.iter().filter_map(|c| c.body.map(|h| self.car_pos(h))).collect();
         let p = spread_point(&self.map, &mut self.rng, &others);
@@ -258,16 +170,11 @@ impl Game {
     }
 
     fn car_pos(&self, h: RigidBodyHandle) -> V2 {
-        let t = self.physics.body(h).translation();
-        V2::new(t.x, t.z)
+        car_pos(&self.physics, h)
     }
 
     fn place_body(&mut self, h: RigidBodyHandle, p: V2, yaw: f32, speed: f32) {
-        let b = self.physics.body_mut(h);
-        b.set_translation(Vector::new(p.x, REST_Y, p.z), true);
-        b.set_rotation(Rotation::from_rotation_y(yaw), true);
-        b.set_linvel(Vector::new(yaw.sin(), 0.0, yaw.cos()) * speed, true);
-        b.set_angvel(Vector::ZERO, true);
+        place_body(&mut self.physics, h, p, yaw, speed);
     }
 
     /// Takes the events produced since the last call.
@@ -278,19 +185,7 @@ impl Game {
     /// `CAR_STRIDE` floats per car: x, y, z, qx, qy, qz, qw, forward speed,
     /// alive, lateral speed (+ = sliding right), applied steer, applied throttle.
     pub fn car_transforms(&self) -> Vec<f32> {
-        let mut out = Vec::with_capacity(self.cars.len() * CAR_STRIDE);
-        for c in &self.cars {
-            out.extend_from_slice(&c.pose);
-            match c.body {
-                Some(h) => {
-                    let b = self.physics.body(h);
-                    let lateral = b.linvel().dot(*b.rotation() * Vector::NEG_X);
-                    out.extend_from_slice(&[forward_speed(b), 1.0, lateral, c.applied.steer, c.applied.throttle]);
-                }
-                None => out.extend_from_slice(&[0.0, 0.0, 0.0, 0.0, 0.0]),
-            }
-        }
-        out
+        car_transforms(&self.cars, &self.physics)
     }
 
     /// The city.
@@ -340,12 +235,6 @@ impl Game {
     fn freeze_bots(&mut self, on: bool) {
         self.bots_frozen = on;
     }
-}
-
-fn pose_of(b: &RigidBody) -> [f32; 7] {
-    let t = b.translation();
-    let q = b.rotation();
-    [t.x, t.y, t.z, q.x, q.y, q.z, q.w]
 }
 
 #[cfg(test)]
