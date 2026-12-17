@@ -126,6 +126,16 @@ function crowdTexture(): THREE.CanvasTexture {
   return t;
 }
 
+/** Frees every mesh's geometry and material under `group`, and instanced meshes' instance buffers. */
+export function disposeGroup(group: THREE.Object3D) {
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.dispose();
+    (o.material as THREE.Material).dispose();
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+  });
+}
+
 /** The Harbour Ring: asphalt, kerbs, barriers, street blocks, tunnel, harbour, start gantry and stands. */
 export function createRaceWorld(scene: THREE.Scene, race: RaceHandle, models: CarModels) {
   const stage = createStage(scene, race.body_kinds(), models);
@@ -340,12 +350,7 @@ export function createRaceWorld(scene: THREE.Scene, race: RaceHandle, models: Ca
     blink: stage.blink,
     /** Frees everything this world created except the shared car models. */
     dispose() {
-      group.traverse((o) => {
-        if (o instanceof THREE.Mesh) {
-          o.geometry.dispose();
-          (o.material as THREE.Material).dispose();
-        }
-      });
+      disposeGroup(group);
       textures.forEach((t) => t.dispose());
       scene.remove(group);
       stage.dispose();

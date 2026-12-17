@@ -26,3 +26,17 @@ describe("turnRates", () => {
     expect(turnRates(samples, 2)[1]).toBeGreaterThan(0);
   });
 });
+
+describe("disposeGroup", () => {
+  it("frees instanced meshes' instance buffers", async () => {
+    const THREE = await import("three");
+    const { disposeGroup } = await import("./raceScene");
+    const group = new THREE.Group();
+    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 3);
+    group.add(inst);
+    let freed = false;
+    inst.addEventListener("dispose", () => (freed = true));
+    disposeGroup(group);
+    expect(freed).toBe(true);
+  });
+});
