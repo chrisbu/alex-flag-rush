@@ -7,6 +7,7 @@ import { createChaseCam } from "./camera";
 import { createHud } from "./hud";
 import { createFx } from "./fx";
 import { showEnd, showStart, type StatValues } from "./menu";
+import { loadCarModels } from "./cars";
 
 type SimEvent =
   | { type: "FlagCollected"; flag: number; car: number }
@@ -18,10 +19,13 @@ type SimEvent =
 const NAMES = ["YOU", "BOT 1", "BOT 2", "BOT 3", "BOT 4", "BOT 5"];
 
 await init();
+const models = await loadCarModels(`${import.meta.env.BASE_URL}models/cars.glb`);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(devicePixelRatio);
 renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.5, 1500);
 addEventListener("resize", () => {
@@ -49,14 +53,14 @@ function start(seed: number, stats: StatValues) {
   match?.game.free();
   const game = new GameHandle(seed, stats.speed, stats.cornering, stats.grip);
   const scene = new THREE.Scene();
-  const world = createWorld(scene, game);
+  const world = createWorld(scene, game, models);
   match = {
     game,
     scene,
     world,
     chase: createChaseCam(camera),
     hud: createHud(NAMES),
-    fx: createFx(scene, world.cars),
+    fx: createFx(scene, world.cars.map((c) => c.root)),
     topSpeed: game.top_speeds()[0],
     running: true,
   };
@@ -84,7 +88,7 @@ renderer.setAnimationLoop((now) => {
       else if (e.type === "GameOver") finish(m, e.winners);
     }
   }
-  m.world.update(m.game, now / 1000);
+  m.world.update(m.game, now / 1000, dt);
   m.fx.update(dt);
   const tr = m.game.transforms();
   m.chase.update(tr[0], tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], m.topSpeed, dt);
