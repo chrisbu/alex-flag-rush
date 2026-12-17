@@ -2,7 +2,7 @@ import * as THREE from "three";
 import "./style.css";
 import init, { GameHandle } from "./wasm/game.js";
 import { createInput } from "./input";
-import { createWorld } from "./render";
+import { CAR_COLORS, CAR_STRIDE, createWorld } from "./render";
 import { createChaseCam } from "./camera";
 import { createHud } from "./hud";
 import { createFx } from "./fx";
@@ -82,7 +82,10 @@ renderer.setAnimationLoop((now) => {
   if (m.running) {
     m.game.step(dt, input.bits());
     for (const e of JSON.parse(m.game.drain_events()) as SimEvent[]) {
-      if (e.type === "BotExploded") m.fx.explode(e.x, e.z);
+      if (e.type === "FlagCollected") {
+        const tr = m.game.transforms();
+        m.world.flags.pickup(tr[e.car * CAR_STRIDE], tr[e.car * CAR_STRIDE + 2], CAR_COLORS[e.car]);
+      } else if (e.type === "BotExploded") m.fx.explode(e.x, e.z);
       else if (e.type === "CarHit") m.fx.spin(e.car);
       else if (e.type === "BotRespawned") m.world.blink(e.car, now / 1000);
       else if (e.type === "GameOver") finish(m, e.winners);

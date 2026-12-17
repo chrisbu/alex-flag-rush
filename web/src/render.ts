@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { GameHandle } from "./wasm/game.js";
 import { makeCarRig, updateCarRig, type BodyKind, type CarModels, type CarRig } from "./cars";
 import { buildCity } from "./city";
+import { createFlags } from "./flags";
 
 /** Floats per car in `GameHandle.transforms()`; matches the sim's CAR_STRIDE. */
 export const CAR_STRIDE = 12;
@@ -36,23 +37,6 @@ function makeSky(): THREE.Mesh {
   return sky;
 }
 
-function makeFlag(): THREE.Group {
-  const g = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 5), new THREE.MeshStandardMaterial({ color: 0xffffff }));
-  pole.position.y = 2.5;
-  const clothShape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(2.2, -0.7), new THREE.Vector2(0, -1.4)]);
-  const cloth = new THREE.Mesh(new THREE.ShapeGeometry(clothShape), new THREE.MeshStandardMaterial({ color: 0xffd60a, side: THREE.DoubleSide, emissive: 0x664400 }));
-  cloth.position.y = 5;
-  cloth.name = "cloth";
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.5, 1.5, 80, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffd60a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-  );
-  beam.position.y = 40;
-  g.add(pole, cloth, beam);
-  return g;
-}
-
 /** Builds static city meshes plus cars and flags, and syncs them each frame. */
 export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarModels) {
   scene.fog = new THREE.Fog(SKY_HORIZON, 180, 700);
@@ -75,17 +59,14 @@ export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarMod
     scene.add(rig.root);
     return rig;
   });
-  const flags = Array.from({ length: game.flags().length / 3 }, () => {
-    const f = makeFlag();
-    scene.add(f);
-    return f;
-  });
+  const flags = createFlags(scene, game.flags().length / 3);
 
   const blinkUntil = cars.map(() => 0);
 
   return {
     cars,
     city,
+    flags,
     blink(car: number, now: number) {
       blinkUntil[car] = now + INVULN_TIME;
     },
@@ -101,14 +82,7 @@ export function createWorld(scene: THREE.Scene, game: GameHandle, models: CarMod
       sky.position.set(tr[0], 0, tr[2]);
       sun.target.position.set(tr[0], 0, tr[2]);
       sun.position.copy(sun.target.position).add(sunOffset);
-      const fl = game.flags();
-      flags.forEach((f, i) => {
-        f.visible = fl[i * 3 + 2] === 1;
-        f.position.set(fl[i * 3], 0, fl[i * 3 + 1]);
-        const cloth = f.getObjectByName("cloth")!;
-        cloth.position.y = 5 + Math.sin(t * 3 + i) * 0.25;
-        cloth.rotation.y = t * 1.5 + i;
-      });
+      flags.update(game.flags(), t);
     },
   };
 }
