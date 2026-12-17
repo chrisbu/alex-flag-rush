@@ -7,6 +7,7 @@ pub mod physics;
 pub mod rng;
 pub mod rules;
 pub mod stats;
+pub mod track;
 
 use game::Game;
 use stats::Stats;
