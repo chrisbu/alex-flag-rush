@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { seeThrough } from "./seeThrough";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { GameHandle } from "./wasm/game.js";
 import { toon } from "./toon";
@@ -221,10 +222,10 @@ export function buildCity(scene: THREE.Scene, game: GameHandle): { dispose(): vo
       }
     });
   }
-  const buildingMesh = new THREE.Mesh(mergeGeometries(bodies), toon(0xffffff, { vertexColors: true, map: windows }));
+  const buildingMesh = new THREE.Mesh(mergeGeometries(bodies), seeThrough(toon(0xffffff, { vertexColors: true, map: windows })));
   buildingMesh.castShadow = buildingMesh.receiveShadow = true;
   const outlineMat = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
-  group.add(buildingMesh, new THREE.Mesh(mergeGeometries(shells), outlineMat));
+  group.add(buildingMesh, new THREE.Mesh(mergeGeometries(shells), seeThrough(outlineMat.clone())));
   bodies.forEach((g) => g.dispose());
   shells.forEach((g) => g.dispose());
   group.add(

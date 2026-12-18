@@ -5,6 +5,7 @@ import { createInput } from "./input";
 import { CAR_COLORS, createWorld } from "./render";
 import { createRaceWorld } from "./raceScene";
 import { createChaseCam } from "./camera";
+import { seeOutOf, seeTarget } from "./seeThrough";
 import { createHud } from "./hud";
 import { createRaceHud } from "./raceHud";
 import { createFx } from "./fx";
@@ -56,6 +57,8 @@ type World = { cars: CarRig[]; blink(car: number, now: number): void; update(t: 
 type ModeParts = {
   sim: GameHandle | RaceHandle;
   world: World;
+  /** Buildings and walls the camera can end up inside (stride 6: cx, cz, hx, hz, yaw, height). */
+  boxes: Float32Array;
   hud: { setMuted(on: boolean): void; remove(): void };
   /** Refreshes the HUD; `camYaw` is the camera's heading. */
   updateHud(tr: ArrayLike<number>, camYaw: number): void;
@@ -83,6 +86,16 @@ function bearing(x: number, z: number, px: number, pz: number, camYaw: number): 
   return Math.atan2(dx * -fz + dz * fx, dx * fx + dz * fz);
 }
 
+/** Widens flag mode's stride-5 boxes (cx, cz, hx, hz, height) to stride 6 with zero yaw. */
+function flatBoxes(raw: Float32Array): Float32Array {
+  const out = new Float32Array((raw.length / 5) * 6);
+  for (let i = 0, j = 0; i < raw.length; i += 5, j += 6) {
+    out.set(raw.subarray(i, i + 4), j);
+    out[j + 5] = raw[i + 4];
+  }
+  return out;
+}
+
 function flagMode(seed: number, stats: StatValues, scene: THREE.Scene): ModeParts {
   const game = new GameHandle(seed, stats.speed, stats.cornering, stats.grip);
   const world = createWorld(scene, game, models);
@@ -90,6 +103,7 @@ function flagMode(seed: number, stats: StatValues, scene: THREE.Scene): ModePart
   return {
     sim: game,
     world,
+    boxes: flatBoxes(game.buildings()),
     hud,
     updateHud(tr, camYaw) {
       hud.update(game.time_left(), game.scores(), game.nearest_flags(), { x: tr[0], z: tr[2] }, camYaw);
@@ -112,6 +126,7 @@ function raceMode(stats: StatValues, scene: THREE.Scene): ModeParts {
   return {
     sim: race,
     world,
+    boxes: race.buildings(),
     hud,
     updateHud(tr, camYaw) {
       const order = race.positions();
@@ -192,7 +207,9 @@ renderer.setAnimationLoop((now) => {
   m.skids.update(tr, now / 1000, dt);
   m.lines.update(m.running ? speedLineIntensity(tr[7], m.topSpeed) : 0);
   if (m.running) m.sound.update(tr[7], m.topSpeed, tr[11], tr[8] === 1 ? skidIntensity(tr[9], tr[11], tr[7]) : 0);
+  seeTarget.set(tr[0], tr[1] + 1, tr[2]);
   m.chase.update(tr[0], tr[1], tr[2], tr[3], tr[4], tr[5], tr[6], tr[7], m.topSpeed, dt);
+  seeOutOf(m.boxes, camera.position);
   if (m.running) {
     camera.getWorldDirection(dir);
     m.updateHud(tr, Math.atan2(dir.x, dir.z));

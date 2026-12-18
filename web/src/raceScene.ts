@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { seeThrough } from "./seeThrough";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { RaceHandle } from "./wasm/game.js";
 import type { CarModels } from "./cars";
@@ -227,7 +228,7 @@ export function createRaceWorld(scene: THREE.Scene, race: RaceHandle, models: Ca
       }
     });
   }
-  add(new THREE.Mesh(mergeGeometries(walls), toon(0xffffff, { vertexColors: true })), true);
+  add(new THREE.Mesh(mergeGeometries(walls), seeThrough(toon(0xffffff, { vertexColors: true }))), true);
   add(new THREE.Mesh(mergeGeometries(rails), toon(0xffffff, { vertexColors: true })), true);
   const postMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.15, RAIL_Y + 0.4, 0.15), toon(0x6b7280), posts.length);
   posts.forEach((m, i) => postMesh.setMatrixAt(i, m));
@@ -248,7 +249,7 @@ export function createRaceWorld(scene: THREE.Scene, race: RaceHandle, models: Ca
   const [t0, t1] = race.tunnel();
   const inTunnel = (i: number) => i * step >= t0 && i * step <= t1;
   const roofW = (i: number) => hw(i) + WALL_THICK + PAVEMENT;
-  add(new THREE.Mesh(strip(s, (i) => [-roofW(i), roofW(i)], TUNNEL_ROOF, inTunnel), new THREE.MeshBasicMaterial({ color: 0x2b2d33, side: THREE.DoubleSide })));
+  add(new THREE.Mesh(strip(s, (i) => [-roofW(i), roofW(i)], TUNNEL_ROOF, inTunnel), seeThrough(new THREE.MeshBasicMaterial({ color: 0x2b2d33, side: THREE.DoubleSide }))));
   const blockSamples = Math.round(TUNNEL_BLOCK / step);
   for (let i = Math.ceil(t0 / step), k = 0; i * step < t1; i += blockSamples, k++) {
     const mid = Math.min(i + Math.floor(blockSamples / 2), Math.floor(t1 / step));
@@ -258,9 +259,9 @@ export function createRaceWorld(scene: THREE.Scene, race: RaceHandle, models: Ca
     buildingParts(200 + k, 0, 0, roofW(mid) * 2, blockLen, TUNNEL_TOP - TUNNEL_ROOF, bodies, shells);
     for (const g of [...bodies.slice(from[0]), ...shells.slice(from[1])]) g.translate(0, TUNNEL_ROOF, 0).rotateY(yawAt(mid)).translate(cx, 0, cz);
   }
-  const buildingMesh = add(new THREE.Mesh(mergeGeometries(bodies), toon(0xffffff, { vertexColors: true, map: windows })), true);
+  const buildingMesh = add(new THREE.Mesh(mergeGeometries(bodies), seeThrough(toon(0xffffff, { vertexColors: true, map: windows }))), true);
   buildingMesh.receiveShadow = true;
-  add(new THREE.Mesh(mergeGeometries(shells), new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide })), false, false);
+  add(new THREE.Mesh(mergeGeometries(shells), seeThrough(new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide }))), false, false);
   bodies.forEach((g) => g.dispose());
   shells.forEach((g) => g.dispose());
 
